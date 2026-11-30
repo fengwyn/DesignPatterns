@@ -190,6 +190,67 @@ void example_usage(void)
     device_init(&dev, &sim_bus, NULL, 0x48u);
     (void)device_read_status(&dev, &status);
 }
+`,
+    python: String.raw`
+# Bridge in Python: the abstraction holds an implementor object and delegates the "how"
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+
+
+# ---- Implementor: primitive operations (e.g. a bus) ----
+class Implementor(ABC):
+    @abstractmethod
+    def write_bytes(self, data: bytes) -> None: ...
+
+    @abstractmethod
+    def read_bytes(self, n: int) -> bytes: ...
+
+
+class ConcreteImplementorA(Implementor):            # e.g. SPI through spidev on Linux
+    def write_bytes(self, data: bytes) -> None:
+        pass                                        # drive the hardware
+
+    def read_bytes(self, n: int) -> bytes:
+        return bytes(n)
+
+
+class ConcreteImplementorB(Implementor):            # e.g. simulator for tests
+    def __init__(self) -> None:
+        self.written = bytearray()
+
+    def write_bytes(self, data: bytes) -> None:
+        self.written += data
+
+    def read_bytes(self, n: int) -> bytes:
+        return bytes([0xAA]) * n
+
+
+# ---- Abstraction: high-level behavior, delegates the "how" ----
+class Abstraction:
+    def __init__(self, impl: Implementor) -> None:
+        self._impl = impl
+
+    def operation(self) -> None:
+        self._impl.write_bytes(b"\x01")
+
+
+# ---- Refined abstraction: extends the high-level side independently ----
+class RefinedAbstraction(Abstraction):
+    def read_status(self) -> int:
+        self._impl.write_bytes(b"\x05")
+        return self._impl.read_bytes(1)[0]
+
+
+# ---- Example usage ----
+if __name__ == "__main__":
+    sim = ConcreteImplementorB()                    # swap for the real bus on target
+    device = RefinedAbstraction(sim)
+    device.operation()
+    assert device.read_status() == 0xAA
+    assert sim.written == b"\x01\x05"
+
+    RefinedAbstraction(ConcreteImplementorA()).operation()
 `
   }
 });

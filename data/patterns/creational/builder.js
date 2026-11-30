@@ -147,6 +147,242 @@ void exampleUsage() {
     BinaryBuilder frame;
     director.construct(frame, payload, sizeof payload);   // frame.result(), frame.size()
 }
+`,
+    c: String.raw`
+/* Builder in C: the builder "interface" is an ops table; a director drives the steps */
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/* ---- Builder interface: one function per construction step ---- */
+typedef struct {
+    void (*reset)(void *self);
+    void (*part_a)(void *self, uint8_t value);
+    void (*part_b)(void *self, const uint8_t *data, size_t len);
+    void (*part_c)(void *self);
+} builder_ops_t;
+
+/* ---- Director: knows the ORDER of the steps, not the representation ---- */
+void director_construct(const builder_ops_t *ops, void *builder, const uint8_t *data, size_t len)
+{
+    ops->reset(builder);
+    ops->part_a(builder, 0x01u);          /* e.g. header */
+    ops->part_b(builder, data, len);      /* e.g. payload */
+    ops->part_c(builder);                 /* e.g. checksum */
+}
+
+/* ---- Concrete builder 1: produces a binary frame ---- */
+typedef struct {
+    uint8_t buffer[64];
+    size_t size;
+} frame_builder_t;
+
+static void frame_put(frame_builder_t *f, uint8_t b)
+{
+    if (f->size < sizeof f->buffer) {
+        f->buffer[f->size++] = b;
+    }
+}
+
+static void frame_reset(void *self) { ((frame_builder_t *)self)->size = 0u; }
+static void frame_part_a(void *self, uint8_t value) { frame_put((frame_builder_t *)self, value); }
+
+static void frame_part_b(void *self, const uint8_t *data, size_t len)
+{
+    for (size_t i = 0; i < len; ++i) {
+        frame_put((frame_builder_t *)self, data[i]);
+    }
+}
+
+static void frame_part_c(void *self)
+{
+    frame_builder_t *f = (frame_builder_t *)self;
+    uint8_t sum = 0u;
+    for (size_t i = 0; i < f->size; ++i) {
+        sum = (uint8_t)(sum + f->buffer[i]);
+    }
+    frame_put(f, sum);
+}
+
+const builder_ops_t frame_builder_ops = { frame_reset, frame_part_a, frame_part_b, frame_part_c };
+
+/* ---- Concrete builder 2: same steps, different representation (just the size) ---- */
+typedef struct {
+    size_t size;
+} size_builder_t;
+
+static void size_reset(void *self) { ((size_builder_t *)self)->size = 0u; }
+static void size_part_a(void *self, uint8_t value) { (void)value; ((size_builder_t *)self)->size += 1u; }
+static void size_part_b(void *self, const uint8_t *data, size_t len) { (void)data; ((size_builder_t *)self)->size += len; }
+static void size_part_c(void *self) { ((size_builder_t *)self)->size += 1u; }
+
+const builder_ops_t size_builder_ops = { size_reset, size_part_a, size_part_b, size_part_c };
+
+/* ---- Variant: configuration builder with defaults and one validation point ---- */
+typedef struct {
+    uint32_t speed;
+    uint8_t mode;
+    bool enabled;
+} config_t;
+
+typedef struct {
+    config_t cfg;
+} config_builder_t;
+
+void config_builder_init(config_builder_t *b)
+{
+    const config_t defaults = { .speed = 9600u, .mode = 0u, .enabled = false };
+    b->cfg = defaults;
+}
+
+void config_set_speed(config_builder_t *b, uint32_t speed) { b->cfg.speed = speed; }
+void config_set_mode(config_builder_t *b, uint8_t mode) { b->cfg.mode = mode; }
+void config_set_enabled(config_builder_t *b, bool on) { b->cfg.enabled = on; }
+
+int config_build(const config_builder_t *b, config_t *out)    /* 0 = ok */
+{
+    if (b->cfg.speed == 0u || b->cfg.mode > 3u) {
+        return -1;                        /* validate once, before the config escapes */
+    }
+    *out = b->cfg;
+    return 0;
+}
+
+/* ---- Example usage ---- */
+void example_usage(void)
+{
+    static const uint8_t payload[] = { 0xDEu, 0xADu };
+    frame_builder_t frame;
+    size_builder_t sizer;
+    config_builder_t cb;
+    config_t cfg;
+
+    director_construct(&size_builder_ops, &sizer, payload, sizeof payload);   /* sizer.size == 4 */
+    director_construct(&frame_builder_ops, &frame, payload, sizeof payload);  /* frame.buffer ready */
+
+    config_builder_init(&cb);
+    config_set_speed(&cb, 115200u);
+    config_set_mode(&cb, 3u);
+    config_set_enabled(&cb, true);
+    (void)config_build(&cb, &cfg);
+}
+`,
+    python: String.raw`
+# Builder in Python: a director drives step methods; a fluent builder validates a config
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, replace
+
+
+# ---- Builder interface: one method per construction step ----
+class Builder(ABC):
+    @abstractmethod
+    def reset(self) -> None: ...
+
+    @abstractmethod
+    def build_part_a(self, value: int) -> None: ...
+
+    @abstractmethod
+    def build_part_b(self, data: bytes) -> None: ...
+
+    @abstractmethod
+    def build_part_c(self) -> None: ...
+
+
+# ---- Director: knows the ORDER of the steps, not the representation ----
+class Director:
+    def construct(self, builder: Builder, data: bytes) -> None:
+        builder.reset()
+        builder.build_part_a(0x01)      # e.g. header
+        builder.build_part_b(data)      # e.g. payload
+        builder.build_part_c()          # e.g. checksum
+
+
+# ---- Concrete builder 1: produces a binary representation ----
+class BinaryBuilder(Builder):
+    def __init__(self) -> None:
+        self._buffer = bytearray()
+
+    def reset(self) -> None:
+        self._buffer = bytearray()
+
+    def build_part_a(self, value: int) -> None:
+        self._buffer.append(value & 0xFF)
+
+    def build_part_b(self, data: bytes) -> None:
+        self._buffer += data
+
+    def build_part_c(self) -> None:
+        self._buffer.append(sum(self._buffer) & 0xFF)
+
+    def result(self) -> bytes:
+        return bytes(self._buffer)
+
+
+# ---- Concrete builder 2: same steps, different representation ----
+class SizeBuilder(Builder):             # e.g. compute the frame length first
+    def __init__(self) -> None:
+        self.size = 0
+
+    def reset(self) -> None:
+        self.size = 0
+
+    def build_part_a(self, value: int) -> None:
+        self.size += 1
+
+    def build_part_b(self, data: bytes) -> None:
+        self.size += len(data)
+
+    def build_part_c(self) -> None:
+        self.size += 1
+
+
+# ---- Variant: fluent builder for configuration objects ----
+@dataclass(frozen=True)
+class Config:
+    speed: int = 0
+    mode: int = 0
+    enabled: bool = False
+
+
+class ConfigBuilder:
+    def __init__(self) -> None:
+        self._cfg = Config()
+
+    def speed(self, value: int) -> ConfigBuilder:
+        self._cfg = replace(self._cfg, speed=value)
+        return self
+
+    def mode(self, value: int) -> ConfigBuilder:
+        self._cfg = replace(self._cfg, mode=value)
+        return self
+
+    def enabled(self, value: bool = True) -> ConfigBuilder:
+        self._cfg = replace(self._cfg, enabled=value)
+        return self
+
+    def build(self) -> Config:
+        if self._cfg.speed == 0 or not 0 <= self._cfg.mode < 4:
+            raise ValueError(f"invalid configuration: {self._cfg}")
+        return self._cfg
+
+
+# ---- Example usage ----
+if __name__ == "__main__":
+    payload = b"\xde\xad"
+    director = Director()
+
+    sizer = SizeBuilder()
+    director.construct(sizer, payload)
+    assert sizer.size == 4
+
+    frame = BinaryBuilder()
+    director.construct(frame, payload)
+    assert frame.result() == bytes([0x01, 0xDE, 0xAD, 0x8C])   # header, payload, checksum
+
+    config = ConfigBuilder().speed(115200).mode(3).enabled().build()
+    assert config == Config(speed=115200, mode=3, enabled=True)
 `
   }
 });

@@ -48,7 +48,7 @@ DP.registerPattern({
       'Flash wears out: do not write a snapshot on every change. Debounce writes or use a wear-levelled log.'
     ]
   },
-  cStyle: 'In C, the memento is a packed struct (`settings_blob_t`) produced by `settings_save(&blob)` and consumed by `settings_restore(&blob)`. Its fields can stay private to the module if the header only exposes its size.',
+  cStyle: 'In C, the memento is an opaque byte array (`settings_memento_t`) filled by `settings_save(&m)` and checked by `settings_restore(&m)`. The header exposes only its size, so the fields stay private to the module, and a version plus a CRC reject stale or corrupt copies read back from EEPROM.',
   templates: {
     cpp: String.raw`
 // Memento - generic template (C++17)
@@ -142,6 +142,207 @@ void exampleUsage() {
 
     // Persisting: write &m, sizeof m to EEPROM; read it back and restore() on boot.
 }
+`,
+    c: String.raw`
+/* Memento in C: an opaque, versioned, CRC-protected snapshot of a module's state */
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+/* ---- settings.h: public API; callers only ever see opaque bytes ---- */
+#define SETTINGS_MEMENTO_SIZE 12u
+typedef struct {
+    uint8_t bytes[SETTINGS_MEMENTO_SIZE];
+} settings_memento_t;
+
+/* ---- settings.c: the originator ---- */
+#define SETTINGS_VERSION 1u
+
+typedef struct {                              /* private layout of a snapshot */
+    uint16_t version;
+    uint16_t crc;
+    int32_t  setpoint;
+    uint8_t  mode;
+    uint8_t  reserved[3];
+} snapshot_t;
+
+/* Compile-time check (C99 style): the snapshot must fit the public size exactly. */
+typedef char snapshot_size_check[(sizeof(snapshot_t) == SETTINGS_MEMENTO_SIZE) ? 1 : -1];
+/* On a little-endian MCU these are the same 12 bytes the Python template packs,
+ * so host tools can read and write the snapshots this firmware stores. */
+
+static struct {
+    int32_t setpoint;
+    uint8_t mode;
+} s_settings;
+
+static uint16_t crc16(const uint8_t *data, size_t len)    /* CRC-16/CCITT-FALSE */
+{
+    uint16_t crc = 0xFFFFu;
+    for (size_t i = 0; i < len; ++i) {
+        crc ^= (uint16_t)(data[i] << 8);
+        for (int bit = 0; bit < 8; ++bit) {
+            crc = (crc & 0x8000u) ? (uint16_t)((crc << 1) ^ 0x1021u) : (uint16_t)(crc << 1);
+        }
+    }
+    return crc;
+}
+
+static uint16_t snapshot_crc(const snapshot_t *s)
+{
+    snapshot_t tmp = *s;
+    tmp.crc = 0u;
+    return crc16((const uint8_t *)&tmp, sizeof tmp);
+}
+
+void settings_set(int32_t setpoint, uint8_t mode)
+{
+    s_settings.setpoint = setpoint;
+    s_settings.mode = mode;
+}
+
+void settings_save(settings_memento_t *m)
+{
+    snapshot_t s;
+    memset(&s, 0, sizeof s);
+    s.version = SETTINGS_VERSION;
+    s.setpoint = s_settings.setpoint;
+    s.mode = s_settings.mode;
+    s.crc = snapshot_crc(&s);
+    memcpy(m->bytes, &s, sizeof s);
+}
+
+bool settings_restore(const settings_memento_t *m)
+{
+    snapshot_t s;
+    memcpy(&s, m->bytes, sizeof s);
+    if (s.version != SETTINGS_VERSION || s.crc != snapshot_crc(&s)) {
+        return false;                         /* stale or corrupt: keep the current settings */
+    }
+    s_settings.setpoint = s.setpoint;
+    s_settings.mode = s.mode;
+    return true;
+}
+
+/* ---- Caretaker: an undo stack that never looks inside a memento ---- */
+#define UNDO_DEPTH 4u
+static settings_memento_t s_undo[UNDO_DEPTH];
+static size_t s_top;                          /* total pushes; wraps around the ring */
+static size_t s_size;
+
+void undo_push(void)
+{
+    settings_save(&s_undo[s_top % UNDO_DEPTH]);
+    s_top++;
+    if (s_size < UNDO_DEPTH) {
+        s_size++;                             /* when full, the oldest snapshot is dropped */
+    }
+}
+
+bool undo_pop(void)
+{
+    if (s_size == 0u) {
+        return false;
+    }
+    s_top--;
+    s_size--;
+    return settings_restore(&s_undo[s_top % UNDO_DEPTH]);
+}
+
+/* ---- Example usage ---- */
+void example_usage(void)
+{
+    settings_set(100, 1u);
+    undo_push();                              /* checkpoint */
+    settings_set(250, 2u);                    /* a risky change... */
+    (void)undo_pop();                         /* roll back to 100 / 1 */
+
+    /* Persisting: write m.bytes to EEPROM or flash; read it back and settings_restore() on boot. */
+}
+`,
+    python: String.raw`
+# Memento in Python: an opaque, versioned, CRC-protected snapshot in a fixed byte layout
+from __future__ import annotations
+
+import binascii
+import struct
+from collections import deque
+
+
+# ---- Memento: opaque bytes. Only the originator reads them; anyone may store them ----
+class Memento:
+    __slots__ = ("_data",)
+
+    def __init__(self, data: bytes) -> None:
+        self._data = bytes(data)
+
+    def __bytes__(self) -> bytes:           # persist: write bytes(m) to a file or EEPROM image
+        return self._data
+
+
+# ---- Originator: owns the state, creates and restores mementos ----
+class Settings:
+    VERSION = 1
+    # version, crc, setpoint, mode, 3 reserved bytes: 12 bytes, little-endian. The same
+    # layout as the C template, so host tools can read and write firmware snapshots.
+    _LAYOUT = struct.Struct("<HHiB3x")
+
+    def __init__(self) -> None:
+        self.setpoint = 0
+        self.mode = 0
+
+    def set(self, setpoint: int, mode: int) -> None:
+        self.setpoint = setpoint
+        self.mode = mode
+
+    @staticmethod
+    def _crc(data: bytes) -> int:           # CRC-16/CCITT-FALSE over the blob, crc field zeroed
+        return binascii.crc_hqx(data[:2] + b"\0\0" + data[4:], 0xFFFF)
+
+    def save(self) -> Memento:
+        data = self._LAYOUT.pack(self.VERSION, 0, self.setpoint, self.mode)
+        return Memento(self._LAYOUT.pack(self.VERSION, self._crc(data), self.setpoint, self.mode))
+
+    def restore(self, memento: Memento) -> bool:
+        data = bytes(memento)
+        if len(data) != self._LAYOUT.size:
+            return False
+        version, crc, setpoint, mode = self._LAYOUT.unpack(data)
+        if version != self.VERSION or crc != self._crc(data):
+            return False                    # stale or corrupt: keep the current settings
+        self.setpoint = setpoint
+        self.mode = mode
+        return True
+
+
+# ---- Caretaker: an undo stack that never looks inside a memento ----
+class Caretaker:
+    def __init__(self, depth: int = 4) -> None:
+        self._history: deque[Memento] = deque(maxlen=depth)    # when full, the oldest is dropped
+
+    def push(self, memento: Memento) -> None:
+        self._history.append(memento)
+
+    def pop(self) -> Memento | None:
+        return self._history.pop() if self._history else None
+
+
+# ---- Example usage ----
+if __name__ == "__main__":
+    settings = Settings()
+    undo = Caretaker()
+
+    settings.set(100, 1)
+    undo.push(settings.save())              # checkpoint
+    settings.set(250, 2)                    # a risky change...
+    memento = undo.pop()
+    assert memento is not None and settings.restore(memento)
+    assert (settings.setpoint, settings.mode) == (100, 1)
+
+    blob = bytes(settings.save())           # 12 bytes, ready for a file or an EEPROM image
+    assert len(blob) == 12
+    assert not settings.restore(Memento(blob[:-1] + b"\x01"))   # corrupt: rejected
 `
   }
 });

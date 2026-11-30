@@ -155,6 +155,81 @@ void measurement_stop(void)
     adc_stop();
     afe_power(false);
 }
+`,
+    python: String.raw`
+# Facade in Python: one class runs the multi-step sequence across several subsystems
+from __future__ import annotations
+
+
+# ---- Subsystem classes, each with its own detailed API ----
+class SubsystemA:
+    def __init__(self) -> None:
+        self.powered = False
+
+    def power_on(self) -> None:
+        self.powered = True
+
+    def power_off(self) -> None:
+        self.powered = False
+
+
+class SubsystemB:
+    def __init__(self) -> None:
+        self.running = False
+
+    def configure(self, rate: int) -> bool:
+        return rate > 0
+
+    def start(self) -> None:
+        self.running = True
+
+    def stop(self) -> None:
+        self.running = False
+
+
+class SubsystemC:
+    def read(self) -> int:
+        return 42
+
+    def calibrate(self, raw: int) -> int:
+        return raw - 2
+
+
+# ---- Facade: a few high-level operations; the sequencing lives here ----
+class Facade:
+    def __init__(self, a: SubsystemA, b: SubsystemB, c: SubsystemC) -> None:
+        self._a = a
+        self._b = b
+        self._c = c
+
+    def start(self, rate: int) -> bool:
+        self._a.power_on()
+        if not self._b.configure(rate):
+            self._a.power_off()             # undo on failure
+            return False
+        self._b.start()
+        return True
+
+    def sample(self) -> int:
+        return self._c.calibrate(self._c.read())
+
+    def stop(self) -> None:
+        self._b.stop()
+        self._a.power_off()
+
+
+# ---- Example usage ----
+if __name__ == "__main__":
+    a, b, c = SubsystemA(), SubsystemB(), SubsystemC()
+    measurement = Facade(a, b, c)
+
+    if measurement.start(1000):
+        try:
+            assert measurement.sample() == 40
+        finally:
+            measurement.stop()              # always power down, even on an error
+    assert not a.powered and not b.running
+    assert not measurement.start(0) and not a.powered
 `
   }
 });

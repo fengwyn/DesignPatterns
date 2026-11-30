@@ -190,6 +190,84 @@ void button_isr(void)
     command_t cmd = { led_set_level, &s_led, 255u };
     (void)command_post(cmd);                      /* the work runs later, outside the ISR */
 }
+`,
+    python: String.raw`
+# Command in Python: command objects with execute/undo, queued by an invoker
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from collections import deque
+
+
+# ---- Receiver: knows how to do the actual work ----
+class Receiver:
+    def __init__(self) -> None:
+        self.level = 0
+
+
+# ---- Command interface ----
+class Command(ABC):
+    @abstractmethod
+    def execute(self) -> None: ...
+
+    def undo(self) -> None:                 # optional
+        pass
+
+
+# ---- Concrete command: binds a receiver and parameters ----
+class SetLevelCommand(Command):
+    def __init__(self, receiver: Receiver, level: int) -> None:
+        self._receiver = receiver
+        self._level = level
+        self._previous = 0
+
+    def execute(self) -> None:
+        self._previous = self._receiver.level
+        self._receiver.level = self._level
+
+    def undo(self) -> None:
+        self._receiver.level = self._previous
+
+
+# ---- Invoker: queues and runs commands without knowing what they do ----
+# Single-thread version. If another thread submits, use queue.Queue instead of deque.
+# When undo is not needed, a command can be any callable, e.g. functools.partial(fn, arg).
+class Invoker:
+    def __init__(self, capacity: int = 8) -> None:
+        self._queue: deque[Command] = deque()
+        self._capacity = capacity
+        self._history: list[Command] = []
+
+    def submit(self, cmd: Command) -> bool:     # e.g. from a GUI button or a script
+        if len(self._queue) >= self._capacity:
+            return False
+        self._queue.append(cmd)
+        return True
+
+    def run_pending(self) -> None:              # e.g. from the main loop
+        while self._queue:
+            cmd = self._queue.popleft()
+            cmd.execute()
+            self._history.append(cmd)
+
+    def undo_last(self) -> bool:
+        if not self._history:
+            return False
+        self._history.pop().undo()
+        return True
+
+
+# ---- Example usage ----
+if __name__ == "__main__":
+    led = Receiver()
+    invoker = Invoker()
+
+    invoker.submit(SetLevelCommand(led, 10))
+    invoker.submit(SetLevelCommand(led, 255))
+    invoker.run_pending()
+    assert led.level == 255
+    invoker.undo_last()                     # back to 10
+    assert led.level == 10
 `
   }
 });

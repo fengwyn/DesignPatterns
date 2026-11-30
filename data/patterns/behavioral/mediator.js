@@ -47,7 +47,7 @@ DP.registerPattern({
       'Keep notifications small (an event enum plus data) so they can be queued when colleagues run in ISRs or other tasks.'
     ]
   },
-  cStyle: 'In C, colleagues call `mediator_notify(EVENT_DOOR_OPENED)`, and the mediator module is one `switch` statement or state table that calls the other modules\' functions.',
+  cStyle: 'In C, colleagues report events through one `notify` call (a direct call to the mediator module, or a function pointer as in the template), and the mediator is one `switch` statement or state table that calls the other modules\' functions.',
   templates: {
     cpp: String.raw`
 // Mediator - generic template (C++17)
@@ -139,6 +139,190 @@ void exampleUsage() {
     button.press();            // motor starts, LED on
     motor.limitSwitchHit();    // motor stops, LED off
 }
+`,
+    c: String.raw`
+/* Mediator in C: colleagues hold a pointer to a mediator "interface", never to each other */
+#include <stdbool.h>
+#include <stddef.h>
+
+typedef enum { EV_BUTTON_PRESSED, EV_LIMIT_REACHED, EV_TIMEOUT } event_t;
+
+/* ---- Mediator interface ---- */
+typedef struct mediator mediator_t;
+struct mediator {
+    void (*notify)(mediator_t *self, event_t ev);
+};
+
+/* ---- Colleague base: knows only the mediator ---- */
+typedef struct {
+    mediator_t *mediator;
+} colleague_t;
+
+static void colleague_notify(colleague_t *c, event_t ev)
+{
+    c->mediator->notify(c->mediator, ev);
+}
+
+/* ---- Concrete colleagues ---- */
+typedef struct { colleague_t base; } button_t;
+typedef struct { colleague_t base; bool running; } motor_t;
+typedef struct { colleague_t base; bool on; } indicator_t;
+
+void button_press(button_t *b)              { colleague_notify(&b->base, EV_BUTTON_PRESSED); }
+void motor_limit_switch_hit(motor_t *m)     { colleague_notify(&m->base, EV_LIMIT_REACHED); }
+static void motor_start(motor_t *m)         { m->running = true; }
+static void motor_stop(motor_t *m)          { m->running = false; }
+static void indicator_set(indicator_t *i, bool on) { i->on = on; }
+
+/* ---- Concrete mediator: all interaction rules live here ---- */
+typedef struct {
+    mediator_t base;                         /* first member: usable as a mediator_t */
+    motor_t *motor;
+    indicator_t *led;
+} controller_t;
+
+static void controller_notify(mediator_t *self, event_t ev)
+{
+    controller_t *c = (controller_t *)self;
+
+    switch (ev) {
+    case EV_BUTTON_PRESSED:
+        if (c->motor->running) {
+            motor_stop(c->motor);
+        } else {
+            motor_start(c->motor);
+        }
+        indicator_set(c->led, c->motor->running);
+        break;
+    case EV_LIMIT_REACHED:
+    case EV_TIMEOUT:
+        motor_stop(c->motor);                /* safety interlock, in one place */
+        indicator_set(c->led, false);
+        break;
+    default:
+        break;
+    }
+}
+
+void controller_init(controller_t *c, button_t *button, motor_t *motor, indicator_t *led)
+{
+    c->base.notify = controller_notify;
+    c->motor = motor;
+    c->led = led;
+    button->base.mediator = &c->base;
+    motor->base.mediator = &c->base;
+    led->base.mediator = &c->base;
+}
+
+/* ---- Example usage ---- */
+void example_usage(void)
+{
+    static controller_t controller;
+    static button_t button;
+    static motor_t motor;
+    static indicator_t led;
+
+    controller_init(&controller, &button, &motor, &led);
+    button_press(&button);                   /* motor starts, LED on */
+    motor_limit_switch_hit(&motor);          /* motor stops, LED off */
+}
+`,
+    python: String.raw`
+# Mediator in Python: colleagues report events to one controller; they never call each other
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from enum import Enum, auto
+
+
+class Event(Enum):
+    BUTTON_PRESSED = auto()
+    LIMIT_REACHED = auto()
+    TIMEOUT = auto()
+
+
+# ---- Mediator interface ----
+class Mediator(ABC):
+    @abstractmethod
+    def on_event(self, sender: Colleague, event: Event) -> None: ...
+
+
+# ---- Colleague base: knows only the mediator ----
+class Colleague:
+    def __init__(self, mediator: Mediator) -> None:
+        self._mediator = mediator
+
+    def notify(self, event: Event) -> None:
+        self._mediator.on_event(self, event)
+
+
+# ---- Concrete colleagues: they never reference each other ----
+class Button(Colleague):
+    def press(self) -> None:
+        self.notify(Event.BUTTON_PRESSED)
+
+
+class Motor(Colleague):
+    def __init__(self, mediator: Mediator) -> None:
+        super().__init__(mediator)
+        self.running = False
+
+    def start(self) -> None:
+        self.running = True
+
+    def stop(self) -> None:
+        self.running = False
+
+    def limit_switch_hit(self) -> None:
+        self.notify(Event.LIMIT_REACHED)
+
+
+class Indicator(Colleague):
+    def __init__(self, mediator: Mediator) -> None:
+        super().__init__(mediator)
+        self.on = False
+
+    def set(self, on: bool) -> None:
+        self.on = on
+
+
+# ---- Concrete mediator: all interaction rules live here ----
+class Controller(Mediator):
+    def __init__(self) -> None:
+        self._motor: Motor | None = None
+        self._indicator: Indicator | None = None
+
+    def attach(self, motor: Motor, indicator: Indicator) -> None:
+        self._motor = motor
+        self._indicator = indicator
+
+    def on_event(self, sender: Colleague, event: Event) -> None:
+        motor, led = self._motor, self._indicator
+        if motor is None or led is None:
+            return
+        if event is Event.BUTTON_PRESSED:
+            if motor.running:
+                motor.stop()
+            else:
+                motor.start()
+            led.set(motor.running)
+        elif event in (Event.LIMIT_REACHED, Event.TIMEOUT):
+            motor.stop()                    # safety interlock, in one place
+            led.set(False)
+
+
+# ---- Example usage ----
+if __name__ == "__main__":
+    controller = Controller()
+    button = Button(controller)
+    motor = Motor(controller)
+    led = Indicator(controller)
+    controller.attach(motor, led)
+
+    button.press()                          # motor starts, LED on
+    assert motor.running and led.on
+    motor.limit_switch_hit()                # motor stops, LED off
+    assert not motor.running and not led.on
 `
   }
 });

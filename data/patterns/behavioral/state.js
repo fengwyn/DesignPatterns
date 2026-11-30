@@ -212,6 +212,102 @@ void sm_dispatch(state_machine_t *sm, event_t ev)    /* call from a task, not an
 {
     sm->state(sm, ev);
 }
+`,
+    python: String.raw`
+# State in Python: one class per state; the context delegates every event to the current one
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from enum import Enum, auto
+
+
+class Event(Enum):
+    START = auto()
+    STOP = auto()
+    FAULT = auto()
+    TIMEOUT = auto()
+
+
+# ---- State interface: one handler for events, plus optional entry/exit actions ----
+class State(ABC):
+    def on_enter(self, ctx: Context) -> None:
+        pass
+
+    def on_exit(self, ctx: Context) -> None:
+        pass
+
+    @abstractmethod
+    def handle(self, ctx: Context, event: Event) -> None: ...
+
+    @property
+    def name(self) -> str:
+        return type(self).__name__
+
+
+# ---- Context: delegates every event to the current state ----
+class Context:
+    def __init__(self, initial: State) -> None:
+        self.retries = 0                    # data the states share
+        self._state = initial
+        self._state.on_enter(self)
+
+    @property
+    def state(self) -> State:
+        return self._state
+
+    def dispatch(self, event: Event) -> None:
+        self._state.handle(self, event)
+
+    def transition_to(self, nxt: State) -> None:
+        self._state.on_exit(self)
+        self._state = nxt
+        self._state.on_enter(self)
+
+
+# ---- Concrete states ----
+class Idle(State):
+    def handle(self, ctx: Context, event: Event) -> None:
+        if event is Event.START:
+            ctx.transition_to(RUNNING)
+
+
+class Running(State):
+    def on_enter(self, ctx: Context) -> None:
+        ctx.retries = 0                     # start the hardware
+
+    def on_exit(self, ctx: Context) -> None:
+        pass                                # stop the hardware
+
+    def handle(self, ctx: Context, event: Event) -> None:
+        if event is Event.STOP:
+            ctx.transition_to(IDLE)
+        elif event is Event.FAULT:
+            ctx.transition_to(FAULTED)
+        elif event is Event.TIMEOUT:
+            ctx.retries += 1
+            if ctx.retries > 3:
+                ctx.transition_to(FAULTED)
+
+
+class Faulted(State):
+    def handle(self, ctx: Context, event: Event) -> None:
+        if event is Event.STOP:
+            ctx.transition_to(IDLE)         # acknowledge and reset
+
+
+# One shared, stateless instance of each state.
+IDLE, RUNNING, FAULTED = Idle(), Running(), Faulted()
+
+
+# ---- Example usage ----
+if __name__ == "__main__":
+    machine = Context(IDLE)
+    machine.dispatch(Event.START)           # Idle -> Running
+    assert machine.state.name == "Running"
+    machine.dispatch(Event.FAULT)           # Running -> Faulted
+    assert machine.state.name == "Faulted"
+    machine.dispatch(Event.STOP)            # Faulted -> Idle
+    assert machine.state is IDLE
 `
   }
 });

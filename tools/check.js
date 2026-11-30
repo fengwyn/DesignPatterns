@@ -1,9 +1,13 @@
 #!/usr/bin/env node
 /*
- * Consistency checks for the catalog data, and an optional compile check of every template.
+ * Consistency checks for the catalog data, and an optional build check of every template.
  *
  *   node tools/check.js            # data checks only
- *   node tools/check.js --compile  # also compile each C++ / C template (needs g++ and gcc)
+ *   node tools/check.js --compile  # also compile each C++ / C template and run each Python one
+ *
+ * --compile needs g++ and gcc (Clang is used too when installed) and python3. Set PYTHON to
+ * pick the interpreter, e.g. PYTHON=python3.8. If vermin is on PATH, it also confirms that
+ * the Python templates need nothing newer than 3.8.
  *
  * It loads the same <script> files as index.html, in the same order, inside a sandbox.
  */
@@ -49,7 +53,9 @@ for (const p of DP.patterns) {
   }
   if (!DP.getCategory(p.category)) fail(`${p.id}: unknown category ${p.category}`);
   if (!p.embedded || !p.embedded.useCases || p.embedded.useCases.length < 3) fail(`${p.id}: needs 3 embedded use cases`);
-  if (!p.templates || !p.templates.cpp) fail(`${p.id}: missing C++ template`);
+  for (const lang of DP.languages.filter((l) => l.required)) {
+    if (!p.templates || !p.templates[lang.id]) fail(`${p.id}: missing ${lang.label} template`);
+  }
   for (const lang of Object.keys(p.templates || {})) {
     if (!DP.languages.some((l) => l.id === lang)) fail(`${p.id}: template for unregistered language "${lang}"`);
   }
@@ -97,13 +103,30 @@ console.log(`decision tree: ${nodeIds.size} nodes`);
 if (process.argv.includes('--compile')) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dp-templates-'));
   const has = (cmd) => { try { execFileSync(cmd, ['--version'], { stdio: 'ignore' }); return true; } catch (e) { return false; } };
+  const python = process.env.PYTHON || 'python3';
+  if (!has(python)) fail(`need ${python} on PATH for --compile (or set PYTHON)`);
   // GCC is required; Clang is used as well when it is installed.
   const compilers = { cpp: ['g++', 'clang++'].filter(has), c: ['gcc', 'clang'].filter(has) };
   if (!compilers.cpp.length || !compilers.c.length) fail('need g++ and gcc (or clang) on PATH for --compile');
   console.log(`compilers: ${[...compilers.cpp, ...compilers.c].join(', ')}`);
   let compiled = 0;
+  let ran = 0;
+  const pyFiles = [];
   for (const p of DP.patterns) {
     for (const { lang, code } of DP.templatesFor(p)) {
+      if (lang.id === 'python') {
+        // Running a template executes its example, whose asserts check the behavior.
+        const file = path.join(dir, `${p.id}.py`);
+        fs.writeFileSync(file, code);
+        pyFiles.push(file);
+        try {
+          execFileSync(python, ['-I', '-W', 'error', file], { stdio: 'pipe' });
+          ran++;
+        } catch (e) {
+          fail(`${p.id} (Python) fails:\n${e.stderr ? e.stderr.toString() : e.message}`);
+        }
+        continue;
+      }
       if (lang.id !== 'cpp' && lang.id !== 'c') continue;
       const file = path.join(dir, `${p.id}.${lang.id === 'cpp' ? 'cpp' : 'c'}`);
       fs.writeFileSync(file, code);
@@ -119,6 +142,20 @@ if (process.argv.includes('--compile')) {
     }
   }
   console.log(`templates compiled: ${compiled}`);
+  if (pyFiles.length) {
+    const version = execFileSync(python, ['--version']).toString().trim();
+    console.log(`python templates run: ${ran} (${version})`);
+    if (has('vermin')) {
+      try {
+        execFileSync('vermin', ['-t=3.8-', '--violations', '--no-tips', '-q', ...pyFiles], { stdio: 'pipe' });
+        console.log('vermin: every Python template runs on 3.8');
+      } catch (e) {
+        fail(`vermin found Python templates that need a version newer than 3.8:\n${e.stdout ? e.stdout.toString() : e.message}`);
+      }
+    } else {
+      console.log('vermin: not installed, skipping the Python 3.8 compatibility check');
+    }
+  }
 }
 
 if (errors.length) {

@@ -101,6 +101,135 @@ void exampleUsage() {
     };
     for (const auto& item : items) item.render();
 }
+`,
+    c: String.raw`
+/* Flyweight in C: shared, immutable data in const tables; each object keeps a small index */
+#include <stddef.h>
+#include <stdint.h>
+
+/* ---- Flyweight: intrinsic state, stored once in flash ---- */
+typedef struct {
+    const char *name;
+    uint8_t width;
+    uint8_t height;
+    const uint8_t *bitmap;
+} glyph_t;
+
+static const uint8_t bitmap_a[] = { 0x18u, 0x24u, 0x42u, 0x7Eu };
+static const uint8_t bitmap_b[] = { 0x7Cu, 0x42u, 0x7Cu, 0x42u };
+
+static const glyph_t s_glyphs[] = {          /* the flyweight pool */
+    { "A", 4u, 4u, bitmap_a },
+    { "B", 4u, 4u, bitmap_b },
+};
+
+#define GLYPH_COUNT (sizeof s_glyphs / sizeof s_glyphs[0])
+
+/* ---- Flyweight factory: hands out shared instances by key ---- */
+const glyph_t *glyph_get(uint8_t key)
+{
+    return (key < GLYPH_COUNT) ? &s_glyphs[key] : NULL;
+}
+
+/* ---- Operation: extrinsic state (the position) is passed in ---- */
+static void glyph_draw(const glyph_t *g, int16_t x, int16_t y)
+{
+    (void)g; (void)x; (void)y;               /* blit g->bitmap at (x, y) */
+}
+
+/* ---- Client objects: a few bytes each instead of a copy of the bitmap ---- */
+typedef struct {
+    uint8_t glyph;                           /* index into s_glyphs */
+    int16_t x;
+    int16_t y;
+} text_char_t;
+
+void text_render(const text_char_t *chars, size_t count)
+{
+    for (size_t i = 0; i < count; ++i) {
+        const glyph_t *g = glyph_get(chars[i].glyph);
+        if (g != NULL) {
+            glyph_draw(g, chars[i].x, chars[i].y);
+        }
+    }
+}
+
+/* ---- Example usage ---- */
+void example_usage(void)
+{
+    static const text_char_t text[] = {      /* "ABA": glyph A is stored once, used twice */
+        { 0u, 0, 0 },
+        { 1u, 8, 0 },
+        { 0u, 16, 0 },
+    };
+    text_render(text, sizeof text / sizeof text[0]);
+}
+`,
+    python: String.raw`
+# Flyweight in Python: a factory shares immutable objects; instances keep only extrinsic state
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+# ---- Flyweight: intrinsic state (shared, immutable) ----
+@dataclass(frozen=True)
+class Flyweight:
+    name: str
+    width: int
+    height: int
+    data: bytes                             # e.g. a glyph bitmap or a lookup table
+
+    # Extrinsic state (position, color, value...) is passed in by the caller.
+    def operation(self, x: int, y: int) -> str:
+        return f"{self.name}@{x},{y}"       # draw or use
+
+
+_BITMAPS = {
+    "A": bytes([0x18, 0x24, 0x42, 0x7E]),
+    "B": bytes([0x7C, 0x42, 0x7C, 0x42]),
+}
+
+
+# ---- Flyweight factory: hands out shared instances by key ----
+class FlyweightFactory:
+    def __init__(self) -> None:
+        self._pool: dict[str, Flyweight] = {}
+
+    def get(self, key: str) -> Flyweight:
+        shared = self._pool.get(key)
+        if shared is None:                  # created once, then reused
+            shared = Flyweight(key, 4, 4, _BITMAPS[key])
+            self._pool[key] = shared
+        return shared
+
+    def __len__(self) -> int:
+        return len(self._pool)
+
+
+# ---- Client objects: small, hold extrinsic state plus a reference ----
+class Instance:
+    __slots__ = ("shared", "x", "y")        # no per-object __dict__: less memory each
+
+    def __init__(self, shared: Flyweight, x: int, y: int) -> None:
+        self.shared = shared
+        self.x = x
+        self.y = y
+
+    def render(self) -> str:
+        return self.shared.operation(self.x, self.y)
+
+
+# ---- Example usage ----
+if __name__ == "__main__":
+    factory = FlyweightFactory()
+    items = [
+        Instance(factory.get("A"), 0, 0),
+        Instance(factory.get("B"), 8, 0),
+        Instance(factory.get("A"), 16, 0),  # the same flyweight, reused
+    ]
+    assert items[0].shared is items[2].shared and len(factory) == 2
+    assert [item.render() for item in items] == ["A@0,0", "B@8,0", "A@16,0"]
 `
   }
 });

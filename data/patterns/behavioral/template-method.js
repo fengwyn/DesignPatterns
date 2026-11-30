@@ -171,6 +171,78 @@ void example_usage(void)
 {
     (void)procedure_run(&flash_update_ops, NULL);
 }
+`,
+    python: String.raw`
+# Template Method in Python: the base class fixes the skeleton; subclasses fill in the steps
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from typing import final
+
+
+# ---- Abstract class: fixed skeleton, variable steps ----
+class AbstractProcedure(ABC):
+    @final                                  # type checkers flag any override
+    def run(self) -> bool:
+        """The template method."""
+        if not self.prepare():              # primitive operation
+            return False
+        try:
+            for _ in range(self.max_attempts()):
+                if self.execute():          # primitive operation
+                    self.on_success()       # hook
+                    return True
+            self.on_failure()               # hook
+            return False
+        finally:
+            self.cleanup()                  # runs even if a step raises
+
+    # Primitive operations: every subclass must provide them
+    @abstractmethod
+    def prepare(self) -> bool: ...
+
+    @abstractmethod
+    def execute(self) -> bool: ...
+
+    @abstractmethod
+    def cleanup(self) -> None: ...
+
+    # Hooks: sensible defaults, optionally overridden
+    def max_attempts(self) -> int:
+        return 1
+
+    def on_success(self) -> None:
+        pass
+
+    def on_failure(self) -> None:
+        pass
+
+
+# ---- Concrete class: fills in the steps ----
+class ConcreteProcedure(AbstractProcedure):
+    def __init__(self) -> None:
+        self.log: list[str] = []
+
+    def prepare(self) -> bool:
+        self.log.append("prepare")          # power on, configure
+        return True
+
+    def execute(self) -> bool:
+        self.log.append("execute")          # transfer or measure
+        return self.log.count("execute") >= 2
+
+    def cleanup(self) -> None:
+        self.log.append("cleanup")          # power off
+
+    def max_attempts(self) -> int:
+        return 3
+
+
+# ---- Example usage ----
+if __name__ == "__main__":
+    procedure = ConcreteProcedure()
+    assert procedure.run()                  # prepare, execute (with retries), cleanup
+    assert procedure.log == ["prepare", "execute", "execute", "cleanup"]
 `
   }
 });

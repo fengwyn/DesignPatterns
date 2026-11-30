@@ -136,6 +136,153 @@ void exampleUsage() {
     bool raise = alarm.interpret(ctx) != 0;     // true: 73 > 70 and the fan flag is set
     (void)raise;
 }
+`,
+    c: String.raw`
+/* Interpreter in C: syntax-tree nodes as a tagged union in a static pool */
+#include <stdint.h>
+
+typedef enum { EXPR_CONST, EXPR_VAR, EXPR_ADD, EXPR_GT, EXPR_AND } expr_kind_t;
+
+typedef struct {
+    expr_kind_t kind;
+    union {
+        int32_t value;                           /* EXPR_CONST */
+        uint8_t var;                             /* EXPR_VAR: index into the context */
+        struct { uint8_t lhs, rhs; } bin;        /* binary rules: indices of child nodes */
+    } u;
+} expr_t;
+
+typedef struct {
+    int32_t vars[8];
+} context_t;
+
+#define EXPR_MAX_DEPTH 16
+
+static int32_t eval_node(const expr_t *pool, uint8_t node, const context_t *ctx, int depth)
+{
+    const expr_t *e = &pool[node];
+    int32_t lhs;
+    int32_t rhs;
+
+    if (depth > EXPR_MAX_DEPTH) {
+        return 0;                                /* bounded recursion */
+    }
+    switch (e->kind) {
+    case EXPR_CONST:
+        return e->u.value;
+    case EXPR_VAR:
+        return (e->u.var < 8u) ? ctx->vars[e->u.var] : 0;
+    case EXPR_ADD:
+    case EXPR_GT:
+    case EXPR_AND:
+        lhs = eval_node(pool, e->u.bin.lhs, ctx, depth + 1);
+        rhs = eval_node(pool, e->u.bin.rhs, ctx, depth + 1);
+        if (e->kind == EXPR_ADD) {
+            return lhs + rhs;
+        }
+        if (e->kind == EXPR_GT) {
+            return lhs > rhs;
+        }
+        return lhs != 0 && rhs != 0;
+    default:
+        return 0;
+    }
+}
+
+int32_t expr_eval(const expr_t *pool, uint8_t root, const context_t *ctx)
+{
+    return eval_node(pool, root, ctx, 0);
+}
+
+/* ---- Example usage: (var0 + 5 > 70) AND var1 ----
+ * A real system fills the pool with a small parser, once, at configuration time. */
+void example_usage(void)
+{
+    static const expr_t pool[] = {
+        /* 0 */ { EXPR_VAR,   { .var = 0u } },
+        /* 1 */ { EXPR_CONST, { .value = 5 } },
+        /* 2 */ { EXPR_ADD,   { .bin = { 0u, 1u } } },
+        /* 3 */ { EXPR_CONST, { .value = 70 } },
+        /* 4 */ { EXPR_GT,    { .bin = { 2u, 3u } } },
+        /* 5 */ { EXPR_VAR,   { .var = 1u } },
+        /* 6 */ { EXPR_AND,   { .bin = { 4u, 5u } } },
+    };
+    const context_t ctx = { { 68, 1 } };
+    int alarm = expr_eval(pool, 6u, &ctx) != 0;  /* 1: 73 > 70 and the fan flag is set */
+    (void)alarm;
+}
+`,
+    python: String.raw`
+# Interpreter in Python: one small class per grammar rule, evaluated against a context
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+
+
+# ---- Context: the values a sentence refers to ----
+@dataclass
+class Context:
+    vars: list[int] = field(default_factory=lambda: [0] * 8)
+
+
+# ---- Abstract expression ----
+class Expression(ABC):
+    @abstractmethod
+    def interpret(self, ctx: Context) -> int: ...
+
+
+# ---- Terminal expressions ----
+@dataclass(frozen=True)
+class Constant(Expression):
+    value: int
+
+    def interpret(self, ctx: Context) -> int:
+        return self.value
+
+
+@dataclass(frozen=True)
+class Variable(Expression):
+    index: int
+
+    def interpret(self, ctx: Context) -> int:
+        return ctx.vars[self.index] if 0 <= self.index < len(ctx.vars) else 0
+
+
+# ---- Non-terminal expressions: one class per grammar rule ----
+@dataclass(frozen=True)
+class Binary(Expression):
+    lhs: Expression
+    rhs: Expression
+
+
+class Add(Binary):
+    def interpret(self, ctx: Context) -> int:
+        return self.lhs.interpret(ctx) + self.rhs.interpret(ctx)
+
+
+class GreaterThan(Binary):
+    def interpret(self, ctx: Context) -> int:
+        return 1 if self.lhs.interpret(ctx) > self.rhs.interpret(ctx) else 0
+
+
+class And(Binary):
+    def interpret(self, ctx: Context) -> int:
+        return 1 if self.lhs.interpret(ctx) != 0 and self.rhs.interpret(ctx) != 0 else 0
+
+
+# ---- Example usage: (var0 + 5 > 70) AND var1 ----
+# A real tool builds this tree with a small parser, e.g. from a rules file.
+if __name__ == "__main__":
+    temp, fan = Variable(0), Variable(1)
+    alarm = And(GreaterThan(Add(temp, Constant(5)), Constant(70)), fan)
+
+    ctx = Context()
+    ctx.vars[0] = 68
+    ctx.vars[1] = 1
+    assert alarm.interpret(ctx) == 1        # 73 > 70 and the fan flag is set
+    ctx.vars[0] = 60
+    assert alarm.interpret(ctx) == 0
 `
   }
 });

@@ -168,6 +168,75 @@ void example_usage(void)
     channel_set_strategy(&ch, low_pass, &lp);       /* swap the algorithm */
     (void)channel_process(&ch, 1000);
 }
+`,
+    python: String.raw`
+# Strategy in Python: interchangeable strategy objects, or simply any callable
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from typing import Callable
+
+
+# ---- Strategy interface ----
+class Strategy(ABC):
+    @abstractmethod
+    def apply(self, x: int) -> int: ...
+
+
+# ---- Concrete strategies ----
+class PassThrough(Strategy):
+    def apply(self, x: int) -> int:
+        return x
+
+
+class LowPass(Strategy):                    # simple IIR: y += (x - y) / 8
+    def __init__(self) -> None:
+        self._y = 0
+
+    def apply(self, x: int) -> int:
+        self._y += int((x - self._y) / 8)   # truncates toward zero, like the firmware's C
+        return self._y
+
+
+class Clamp(Strategy):
+    def __init__(self, lo: int, hi: int) -> None:
+        self._lo = lo
+        self._hi = hi
+
+    def apply(self, x: int) -> int:
+        return min(max(x, self._lo), self._hi)
+
+
+# ---- Context: uses whichever strategy it is given ----
+class Context:
+    def __init__(self, strategy: Strategy) -> None:
+        self._strategy = strategy
+
+    def set_strategy(self, strategy: Strategy) -> None:     # swap at runtime
+        self._strategy = strategy
+
+    def process(self, sample: int) -> int:
+        return self._strategy.apply(sample)
+
+
+# ---- Variant: functions are first-class, so a strategy can be any callable ----
+class FunctionContext:
+    def __init__(self, strategy: Callable[[int], int]) -> None:
+        self.strategy = strategy
+
+    def process(self, sample: int) -> int:
+        return self.strategy(sample)
+
+
+# ---- Example usage ----
+if __name__ == "__main__":
+    channel = Context(LowPass())
+    assert channel.process(1000) == 125
+    channel.set_strategy(Clamp(0, 4095))    # e.g. after a configuration change
+    assert channel.process(5000) == 4095
+
+    scaled = FunctionContext(lambda x: x * 3300 // 4095)     # e.g. ADC counts to millivolts
+    assert scaled.process(4095) == 3300
 `
   }
 });

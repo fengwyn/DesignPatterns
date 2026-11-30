@@ -119,6 +119,164 @@ void exampleUsage() {
     StaticOffset<ConcreteComponent> fast(core, 5);
     (void)fast.operation();
 }
+`,
+    c: String.raw`
+/* Decorator in C: wrappers share the component interface and point to the object they wrap */
+#include <stdint.h>
+
+typedef struct component component_t;
+
+struct component {
+    int32_t (*read)(component_t *self);    /* the interface, e.g. read a sample */
+};
+
+/* ---- Concrete component ---- */
+typedef struct {
+    component_t base;                      /* first member: "inherits" the interface */
+} adc_t;
+
+static int32_t adc_read(component_t *self)
+{
+    (void)self;
+    return 100;                            /* e.g. a raw ADC sample */
+}
+
+void adc_init(adc_t *adc)
+{
+    adc->base.read = adc_read;
+}
+
+/* ---- Decorator 1: adds a calibration offset ---- */
+typedef struct {
+    component_t base;
+    component_t *inner;
+    int32_t offset;
+} offset_decorator_t;
+
+static int32_t offset_read(component_t *self)
+{
+    offset_decorator_t *d = (offset_decorator_t *)self;
+    return d->inner->read(d->inner) + d->offset;
+}
+
+void offset_init(offset_decorator_t *d, component_t *inner, int32_t offset)
+{
+    d->base.read = offset_read;
+    d->inner = inner;
+    d->offset = offset;
+}
+
+/* ---- Decorator 2: running average of 4 samples ---- */
+typedef struct {
+    component_t base;
+    component_t *inner;
+    int32_t sum;
+} average_decorator_t;
+
+static int32_t average_read(component_t *self)
+{
+    average_decorator_t *d = (average_decorator_t *)self;
+    d->sum = d->sum - d->sum / 4 + d->inner->read(d->inner);
+    return d->sum / 4;
+}
+
+void average_init(average_decorator_t *d, component_t *inner)
+{
+    d->base.read = average_read;
+    d->inner = inner;
+    d->sum = 0;
+}
+
+/* ---- Example usage ---- */
+void example_usage(void)
+{
+    static adc_t adc;
+    static offset_decorator_t calibrated;
+    static average_decorator_t filtered;
+    component_t *sensor;
+
+    adc_init(&adc);
+    offset_init(&calibrated, &adc.base, -3);           /* stack decorators in any order */
+    average_init(&filtered, &calibrated.base);
+
+    sensor = &filtered.base;                           /* clients see one component_t */
+    (void)sensor->read(sensor);
+}
+`,
+    python: String.raw`
+# Decorator in Python: wrapper objects with the same interface, plus @decorator for functions
+from __future__ import annotations
+
+import functools
+from abc import ABC, abstractmethod
+from collections import deque
+from typing import Callable
+
+
+# ---- Component interface ----
+class Component(ABC):
+    @abstractmethod
+    def operation(self) -> int: ...         # e.g. read(), write(), send()
+
+
+# ---- Concrete component: the core object ----
+class ConcreteComponent(Component):
+    def operation(self) -> int:
+        return 100                          # e.g. a raw ADC sample
+
+
+# ---- Base decorator: same interface, forwards to the wrapped object ----
+class Decorator(Component):
+    def __init__(self, inner: Component) -> None:
+        self._inner = inner
+
+    def operation(self) -> int:
+        return self._inner.operation()
+
+
+# ---- Concrete decorators: add behavior around the forwarded call ----
+class OffsetDecorator(Decorator):
+    def __init__(self, inner: Component, offset: int) -> None:
+        super().__init__(inner)
+        self._offset = offset
+
+    def operation(self) -> int:
+        return super().operation() + self._offset
+
+
+class AverageDecorator(Decorator):
+    def __init__(self, inner: Component, window: int = 4) -> None:
+        super().__init__(inner)
+        self._samples: deque[int] = deque(maxlen=window)    # running average
+
+    def operation(self) -> int:
+        self._samples.append(super().operation())
+        return sum(self._samples) // len(self._samples)
+
+
+# ---- Variant: Python's @decorator syntax applies the same idea to functions ----
+def with_offset(offset: int) -> Callable[[Callable[[], int]], Callable[[], int]]:
+    def wrap(read: Callable[[], int]) -> Callable[[], int]:
+        @functools.wraps(read)
+        def wrapped() -> int:
+            return read() + offset
+        return wrapped
+    return wrap
+
+
+@with_offset(5)
+def read_raw() -> int:
+    return 100
+
+
+# ---- Example usage ----
+if __name__ == "__main__":
+    core = ConcreteComponent()
+    calibrated = OffsetDecorator(core, -3)      # stack decorators in any order
+    filtered = AverageDecorator(calibrated)
+    assert filtered.operation() == 97
+
+    assert read_raw() == 105
 `
   }
 });

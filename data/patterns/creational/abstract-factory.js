@@ -196,6 +196,92 @@ void example_usage(void)
 {
     app_init(&factory1);                  /* pick the family once, at startup */
 }
+`,
+    python: String.raw`
+# Abstract Factory in Python: one factory class per product family
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+
+
+# ---- Abstract products ----
+class ProductA(ABC):
+    @abstractmethod
+    def operation_a(self) -> str: ...
+
+
+class ProductB(ABC):
+    @abstractmethod
+    def operation_b(self, collaborator: ProductA) -> str:
+        """Products of one family work together."""
+
+
+# ---- Abstract factory: one create method per kind of product ----
+class AbstractFactory(ABC):
+    @abstractmethod
+    def create_product_a(self) -> ProductA: ...
+
+    @abstractmethod
+    def create_product_b(self) -> ProductB: ...
+
+
+# ---- Family 1 (e.g. board revision A) ----
+class ProductA1(ProductA):
+    def operation_a(self) -> str:
+        return "A1"
+
+
+class ProductB1(ProductB):
+    def operation_b(self, collaborator: ProductA) -> str:
+        return "B1+" + collaborator.operation_a()
+
+
+class Factory1(AbstractFactory):
+    def create_product_a(self) -> ProductA:
+        return ProductA1()
+
+    def create_product_b(self) -> ProductB:
+        return ProductB1()
+
+
+# ---- Family 2 (e.g. board revision B, or a simulator) ----
+class ProductA2(ProductA):
+    def operation_a(self) -> str:
+        return "A2"
+
+
+class ProductB2(ProductB):
+    def operation_b(self, collaborator: ProductA) -> str:
+        return "B2+" + collaborator.operation_a()
+
+
+class Factory2(AbstractFactory):
+    def create_product_a(self) -> ProductA:
+        return ProductA2()
+
+    def create_product_b(self) -> ProductB:
+        return ProductB2()
+
+
+# ---- Client: depends only on the abstractions ----
+class Client:
+    def __init__(self, factory: AbstractFactory) -> None:
+        self._a = factory.create_product_a()
+        self._b = factory.create_product_b()
+
+    def run(self) -> str:
+        return self._b.operation_b(self._a)
+
+
+def select_factory(board_id: int) -> AbstractFactory:
+    """Chosen once, e.g. from a board-ID strap or a command-line flag."""
+    return Factory1() if board_id == 1 else Factory2()
+
+
+# ---- Example usage ----
+if __name__ == "__main__":
+    assert Client(select_factory(1)).run() == "B1+A1"
+    assert Client(select_factory(2)).run() == "B2+A2"   # never mixes families
 `
   }
 });

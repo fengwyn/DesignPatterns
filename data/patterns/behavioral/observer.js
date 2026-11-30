@@ -212,6 +212,109 @@ void example_usage(void)
     (void)subject_subscribe(display_on_event, &s_display_value);
     sensor_process_sample(85);
 }
+`,
+    python: String.raw`
+# Observer in Python: a subject notifies registered observers; or connect plain callables
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import Callable
+
+
+@dataclass(frozen=True)
+class Event:
+    id: int
+    value: int
+
+
+# ---- Observer interface ----
+class Observer(ABC):
+    @abstractmethod
+    def on_notify(self, event: Event) -> None: ...
+
+
+# ---- Subject: keeps a list of observers and notifies them ----
+class Subject:
+    def __init__(self) -> None:
+        self._observers: list[Observer] = []
+
+    def subscribe(self, observer: Observer) -> None:
+        if observer not in self._observers:
+            self._observers.append(observer)
+
+    def unsubscribe(self, observer: Observer) -> None:
+        if observer in self._observers:
+            self._observers.remove(observer)
+
+    def notify(self, event: Event) -> None:
+        for observer in list(self._observers):  # a copy: observers may unsubscribe meanwhile
+            observer.on_notify(event)
+
+
+# ---- Concrete subject ----
+class SensorSubject(Subject):
+    def __init__(self) -> None:
+        super().__init__()
+        self.last = 0
+
+    def new_sample(self, value: int) -> None:
+        self.last = value
+        self.notify(Event(1, value))
+
+
+# ---- Concrete observers ----
+class DisplayObserver(Observer):
+    def __init__(self) -> None:
+        self.shown = 0
+
+    def on_notify(self, event: Event) -> None:
+        self.shown = event.value            # redraw
+
+
+class AlarmObserver(Observer):
+    def __init__(self, limit: int) -> None:
+        self._limit = limit
+        self.active = False
+
+    def on_notify(self, event: Event) -> None:
+        self.active = event.value > self._limit
+
+
+# ---- Variant: observers are plain callables (functions, bound methods, lambdas) ----
+# Use weakref.WeakMethod if a subscriber may be deleted while still connected.
+class Signal:
+    def __init__(self) -> None:
+        self._slots: list[Callable[[Event], None]] = []
+
+    def connect(self, slot: Callable[[Event], None]) -> None:
+        self._slots.append(slot)
+
+    def disconnect(self, slot: Callable[[Event], None]) -> None:
+        self._slots.remove(slot)
+
+    def emit(self, event: Event) -> None:
+        for slot in list(self._slots):
+            slot(event)
+
+
+# ---- Example usage ----
+if __name__ == "__main__":
+    sensor = SensorSubject()
+    display = DisplayObserver()
+    alarm = AlarmObserver(80)
+
+    sensor.subscribe(display)
+    sensor.subscribe(alarm)
+    sensor.new_sample(85)                   # both observers are notified
+    assert display.shown == 85 and alarm.active
+    sensor.unsubscribe(display)
+
+    received: list[int] = []
+    changed = Signal()
+    changed.connect(lambda e: received.append(e.value))
+    changed.emit(Event(2, 7))
+    assert received == [7]
 `
   }
 });

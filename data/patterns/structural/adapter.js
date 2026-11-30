@@ -161,6 +161,57 @@ int client_send(const target_t *t)
     static const uint8_t msg[] = { 0x01, 0x02, 0x03 };
     return t->write(t->ctx, msg, sizeof msg);
 }
+`,
+    python: String.raw`
+# Adapter in Python: wrap a vendor API so it implements the interface your code expects
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+
+
+# ---- Target: the interface your code expects ----
+class Target(ABC):
+    @abstractmethod
+    def request(self, data: bytes) -> bool:
+        """Send data; return True on success."""
+
+
+# ---- Adaptee: existing code with an incompatible interface (e.g. a vendor driver) ----
+class VendorDriver:
+    STATUS_OK = 0
+    STATUS_BUSY = 1
+    STATUS_FAIL = 2
+
+    def specific_request(self, buf: list[int], size: int, timeout_ms: int) -> int:
+        return self.STATUS_OK if size == len(buf) and timeout_ms > 0 else self.STATUS_FAIL
+
+
+# ---- Object adapter: implements Target by delegating to the adaptee ----
+class Adapter(Target):
+    def __init__(self, adaptee: VendorDriver, timeout_ms: int) -> None:
+        self._adaptee = adaptee
+        self._timeout_ms = timeout_ms
+
+    def request(self, data: bytes) -> bool:
+        if len(data) > 0xFFFF:                                    # convert arguments
+            return False
+        status = self._adaptee.specific_request(list(data), len(data), self._timeout_ms)
+        return status == VendorDriver.STATUS_OK                   # map error codes
+
+
+# ---- Client: knows only Target ----
+class Client:
+    def __init__(self, target: Target) -> None:
+        self._target = target
+
+    def send(self) -> bool:
+        return self._target.request(bytes([0x01, 0x02, 0x03]))
+
+
+# ---- Example usage ----
+if __name__ == "__main__":
+    client = Client(Adapter(VendorDriver(), timeout_ms=100))
+    assert client.send()
 `
   }
 });

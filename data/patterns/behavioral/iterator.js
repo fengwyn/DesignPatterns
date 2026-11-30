@@ -173,6 +173,72 @@ int32_t rb_sum(const ring_buffer_t *rb)
     }
     return sum;
 }
+`,
+    python: String.raw`
+# Iterator in Python: __iter__ as a generator, plus an explicit GoF-style cursor
+from __future__ import annotations
+
+from typing import Generic, Iterator, TypeVar
+
+T = TypeVar("T")
+
+
+# ---- Concrete aggregate: the storage layout stays private ----
+class RingBuffer(Generic[T]):
+    def __init__(self, capacity: int) -> None:
+        self._capacity = capacity
+        self._data: list[T] = []
+        self._start = 0
+
+    def push(self, value: T) -> None:
+        if len(self._data) < self._capacity:
+            self._data.append(value)
+        else:
+            self._data[self._start] = value                 # overwrite the oldest element
+            self._start = (self._start + 1) % self._capacity
+
+    def __len__(self) -> int:
+        return len(self._data)
+
+    def _at(self, pos: int) -> T:                           # pos 0 is the oldest element
+        return self._data[(self._start + pos) % len(self._data)]
+
+    # ---- Pythonic iterator: a generator (oldest -> newest); works with for, list(), sum() ----
+    def __iter__(self) -> Iterator[T]:
+        for pos in range(len(self._data)):
+            yield self._at(pos)
+
+    # ---- Alternative: explicit GoF-style iterator ----
+    def cursor(self) -> Cursor[T]:
+        return Cursor(self)
+
+
+class Cursor(Generic[T]):
+    def __init__(self, ring: RingBuffer[T]) -> None:
+        self._ring = ring
+        self._pos = 0
+
+    def has_next(self) -> bool:
+        return self._pos < len(self._ring)
+
+    def next(self) -> T:
+        value = self._ring._at(self._pos)
+        self._pos += 1
+        return value
+
+
+# ---- Example usage ----
+if __name__ == "__main__":
+    samples: RingBuffer[int] = RingBuffer(4)
+    for i in range(1, 6):
+        samples.push(i)                     # 1 is overwritten
+    assert list(samples) == [2, 3, 4, 5]
+
+    total = sum(samples)
+    it = samples.cursor()
+    while it.has_next():
+        total -= it.next()                  # back to 0
+    assert total == 0
 `
   }
 });
