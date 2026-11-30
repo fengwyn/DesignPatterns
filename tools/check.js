@@ -1,0 +1,128 @@
+#!/usr/bin/env node
+/*
+ * Consistency checks for the catalog data, and an optional compile check of every template.
+ *
+ *   node tools/check.js            # data checks only
+ *   node tools/check.js --compile  # also compile each C++ / C template (needs g++ and gcc)
+ *
+ * It loads the same <script> files as index.html, in the same order, inside a sandbox.
+ */
+'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const vm = require('vm');
+const { execFileSync } = require('child_process');
+
+const root = path.resolve(__dirname, '..');
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const scripts = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)]
+  .map((m) => m[1])
+  .filter((src) => src.startsWith('assets/js/registry') || src.startsWith('data/'));
+
+const sandbox = { window: {} };
+sandbox.DP = undefined;
+vm.createContext(sandbox);
+for (const src of scripts) {
+  const code = fs.readFileSync(path.join(root, src), 'utf8');
+  vm.runInContext(code, sandbox, { filename: src });
+  if (!sandbox.DP) sandbox.DP = sandbox.window.DP;
+}
+const DP = sandbox.window.DP;
+
+const errors = [];
+const fail = (msg) => errors.push(msg);
+
+// ---- Pattern data ----
+const ids = new Set();
+const counts = {};
+for (const p of DP.patterns) {
+  if (ids.has(p.id)) fail(`duplicate pattern id: ${p.id}`);
+  ids.add(p.id);
+  counts[p.category] = (counts[p.category] || 0) + 1;
+  for (const field of ['name', 'category', 'intent', 'problem', 'solution', 'cStyle']) {
+    if (!p[field]) fail(`${p.id}: missing ${field}`);
+  }
+  for (const field of ['applicability', 'participants', 'pros', 'cons', 'related']) {
+    if (!Array.isArray(p[field]) || p[field].length === 0) fail(`${p.id}: ${field} must be a non-empty array`);
+  }
+  if (!DP.getCategory(p.category)) fail(`${p.id}: unknown category ${p.category}`);
+  if (!p.embedded || !p.embedded.useCases || p.embedded.useCases.length < 3) fail(`${p.id}: needs 3 embedded use cases`);
+  if (!p.templates || !p.templates.cpp) fail(`${p.id}: missing C++ template`);
+  for (const lang of Object.keys(p.templates || {})) {
+    if (!DP.languages.some((l) => l.id === lang)) fail(`${p.id}: template for unregistered language "${lang}"`);
+  }
+}
+for (const p of DP.patterns) {
+  for (const r of p.related) if (!ids.has(r)) fail(`${p.id}: related pattern "${r}" does not exist`);
+}
+const expected = { creational: 5, structural: 7, behavioral: 11 };
+for (const [cat, n] of Object.entries(expected)) {
+  if (counts[cat] !== n) fail(`expected ${n} ${cat} patterns, found ${counts[cat] || 0}`);
+}
+
+// ---- Decision tree ----
+const nodeIds = new Set();
+const suggested = new Set();
+(function walk(node, depth) {
+  if (nodeIds.has(node.id)) fail(`duplicate tree node id: ${node.id}`);
+  nodeIds.add(node.id);
+  const hasChildren = Array.isArray(node.children) && node.children.length > 0;
+  if (hasChildren === !!node.result) fail(`tree node ${node.id}: needs exactly one of children or result`);
+  if (hasChildren) {
+    if (!node.question) fail(`tree node ${node.id}: has children but no question`);
+    node.children.forEach((c) => walk(c, depth + 1));
+  } else {
+    const r = node.result;
+    if (!r.why) fail(`tree leaf ${node.id}: missing why`);
+    for (const id of [...(r.patterns || []), ...(r.also || [])]) {
+      if (!ids.has(id)) fail(`tree leaf ${node.id}: unknown pattern "${id}"`);
+      suggested.add(id);
+    }
+    if (!r.patterns || r.patterns.length === 0) fail(`tree leaf ${node.id}: no primary pattern`);
+  }
+})(DP.decisionTree, 0);
+if (nodeIds.has('checklist')) fail('tree node id "checklist" is reserved for the URL');
+for (const id of ids) {
+  const primary = [];
+  (function walk(n) { if (n.result && n.result.patterns.includes(id)) primary.push(n.id); (n.children || []).forEach(walk); })(DP.decisionTree);
+  if (primary.length === 0) fail(`pattern ${id} is never a primary suggestion in the decision tree`);
+}
+
+console.log(`patterns: ${DP.patterns.length} (${Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(', ')})`);
+console.log(`decision tree: ${nodeIds.size} nodes`);
+
+// ---- Compile templates ----
+if (process.argv.includes('--compile')) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dp-templates-'));
+  const has = (cmd) => { try { execFileSync(cmd, ['--version'], { stdio: 'ignore' }); return true; } catch (e) { return false; } };
+  // GCC is required; Clang is used as well when it is installed.
+  const compilers = { cpp: ['g++', 'clang++'].filter(has), c: ['gcc', 'clang'].filter(has) };
+  if (!compilers.cpp.length || !compilers.c.length) fail('need g++ and gcc (or clang) on PATH for --compile');
+  console.log(`compilers: ${[...compilers.cpp, ...compilers.c].join(', ')}`);
+  let compiled = 0;
+  for (const p of DP.patterns) {
+    for (const { lang, code } of DP.templatesFor(p)) {
+      if (lang.id !== 'cpp' && lang.id !== 'c') continue;
+      const file = path.join(dir, `${p.id}.${lang.id === 'cpp' ? 'cpp' : 'c'}`);
+      fs.writeFileSync(file, code);
+      const flags = lang.id === 'cpp' ? ['-std=c++17', '-fno-exceptions', '-fno-rtti'] : ['-std=c99'];
+      for (const cc of compilers[lang.id]) {
+        try {
+          execFileSync(cc, [...flags, '-Wall', '-Wextra', '-Wpedantic', '-Werror', '-c', file, '-o', file + '.o'], { stdio: 'pipe' });
+          compiled++;
+        } catch (e) {
+          fail(`${p.id} (${lang.label}, ${cc}) does not compile:\n${e.stderr ? e.stderr.toString() : e.message}`);
+        }
+      }
+    }
+  }
+  console.log(`templates compiled: ${compiled}`);
+}
+
+if (errors.length) {
+  console.error(`\n${errors.length} problem(s):\n- ` + errors.join('\n- '));
+  process.exit(1);
+}
+console.log('OK');
