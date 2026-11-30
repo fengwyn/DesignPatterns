@@ -176,6 +176,71 @@ void example_usage(uint8_t chip_id)
         p.ops->operation(&p);
     }
 }
+`,
+    python: String.raw`
+# Factory Method in Python: subclasses choose the product; a registry maps IDs to classes
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from typing import Callable
+
+
+# ---- Product interface ----
+class Product(ABC):
+    @abstractmethod
+    def operation(self) -> str: ...
+
+
+class ConcreteProductA(Product):
+    def operation(self) -> str:
+        return "A"
+
+
+class ConcreteProductB(Product):
+    def operation(self) -> str:
+        return "B"
+
+
+# ---- Creator: uses products, defers WHICH product to subclasses ----
+class Creator(ABC):
+    def do_work(self) -> str:
+        product = self.create_product()     # the factory method
+        return product.operation()
+
+    @abstractmethod
+    def create_product(self) -> Product: ...
+
+
+class CreatorA(Creator):
+    def create_product(self) -> Product:
+        return ConcreteProductA()
+
+
+class CreatorB(Creator):
+    def create_product(self) -> Product:
+        return ConcreteProductB()
+
+
+# ---- Variant: parameterized factory method (e.g. keyed by a hardware ID) ----
+_PRODUCTS: dict[int, Callable[[], Product]] = {
+    0x10: ConcreteProductA,
+    0x20: ConcreteProductB,
+}
+
+
+def create_product(product_id: int) -> Product | None:
+    factory = _PRODUCTS.get(product_id)
+    return factory() if factory else None      # None for an unknown ID
+
+
+# ---- Example usage ----
+if __name__ == "__main__":
+    assert CreatorA().do_work() == "A"
+    assert CreatorB().do_work() == "B"
+
+    product = create_product(0x20)             # e.g. the ID read from an EEPROM
+    assert product is not None and product.operation() == "B"
+    assert create_product(0x99) is None
 `
   }
 });

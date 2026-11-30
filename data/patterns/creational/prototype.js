@@ -51,7 +51,7 @@ DP.registerPattern({
       'Never clone an object that owns a DMA channel, pin or other unique resource without deciding who owns it afterwards.'
     ]
   },
-  cStyle: 'In C, a prototype is simply a `const` struct instance and cloning is struct assignment or `memcpy` (`cfg = default_cfg;`). Watch out for pointer members, which give shallow copies.',
+  cStyle: 'In C, the simplest prototype is a `const` struct instance, and cloning is struct assignment (`cfg = default_cfg;`). When clones of several types share one interface, give each type an ops table with its `size` and a `clone_into` function, as the template does. Watch out for pointer members, which give shallow copies.',
   templates: {
     cpp: String.raw`
 // Prototype - generic template (C++17, no heap)
@@ -118,6 +118,158 @@ void exampleUsage() {
         copy->~Prototype();
     }
 }
+`,
+    c: String.raw`
+/* Prototype in C: a "base class" struct with a clone operation in its ops table */
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+typedef struct prototype prototype_t;
+
+typedef struct {
+    size_t size;                                               /* bytes a clone needs */
+    void (*clone_into)(const prototype_t *self, void *storage);
+    void (*configure)(prototype_t *self, uint32_t param);
+} prototype_ops_t;
+
+struct prototype {                       /* the base: first member of every concrete type */
+    const prototype_ops_t *ops;
+};
+
+/* ---- Concrete prototype ---- */
+typedef struct {
+    prototype_t base;                    /* must be first: &obj.base == (prototype_t *)&obj */
+    uint32_t gain;
+    uint32_t offset;
+    uint32_t table[16];                  /* e.g. calibration, expensive to compute */
+} calibrated_t;
+
+static void calibrated_clone_into(const prototype_t *self, void *storage)
+{
+    memcpy(storage, self, sizeof(calibrated_t));   /* no pointer members, so this is a deep copy */
+}
+
+static void calibrated_configure(prototype_t *self, uint32_t param)
+{
+    ((calibrated_t *)self)->offset = param;
+}
+
+static const prototype_ops_t calibrated_ops = {
+    sizeof(calibrated_t), calibrated_clone_into, calibrated_configure
+};
+
+void calibrated_init(calibrated_t *c, uint32_t gain)
+{
+    c->base.ops = &calibrated_ops;
+    c->gain = gain;
+    c->offset = 0u;
+    for (uint32_t i = 0u; i < 16u; ++i) {
+        c->table[i] = gain * i;          /* the expensive part, done once */
+    }
+}
+
+/* ---- Generic clone: copies any prototype without knowing its concrete type ---- */
+prototype_t *prototype_clone(const prototype_t *p, void *storage, size_t size)
+{
+    if (size < p->ops->size) {
+        return NULL;
+    }
+    p->ops->clone_into(p, storage);
+    return (prototype_t *)storage;
+}
+
+/* ---- Optional registry of ready-made prototypes ---- */
+#define REGISTRY_SLOTS 4u
+static const prototype_t *s_registry[REGISTRY_SLOTS];
+
+void registry_add(size_t slot, const prototype_t *p)
+{
+    if (slot < REGISTRY_SLOTS) {
+        s_registry[slot] = p;
+    }
+}
+
+prototype_t *registry_create(size_t slot, void *storage, size_t size)
+{
+    if (slot >= REGISTRY_SLOTS || s_registry[slot] == NULL) {
+        return NULL;
+    }
+    return prototype_clone(s_registry[slot], storage, size);
+}
+
+/* ---- Example usage ---- */
+void example_usage(void)
+{
+    static calibrated_t tuned;           /* configured once */
+    static calibrated_t copy;            /* storage for a clone */
+    prototype_t *p;
+
+    calibrated_init(&tuned, 42u);
+    registry_add(0u, &tuned.base);
+
+    p = registry_create(0u, &copy, sizeof copy);
+    if (p != NULL) {
+        p->ops->configure(p, 7u);        /* adjust the clone only */
+    }
+}
+`,
+    python: String.raw`
+# Prototype in Python: copy.deepcopy clones a configured object; a registry names them
+from __future__ import annotations
+
+import copy
+from abc import ABC, abstractmethod
+
+
+# ---- Prototype interface ----
+class Prototype(ABC):
+    def clone(self) -> Prototype:
+        return copy.deepcopy(self)          # override for a cheaper or custom copy
+
+    @abstractmethod
+    def configure(self, param: int) -> None: ...
+
+
+# ---- Concrete prototype ----
+class ConcretePrototype(Prototype):
+    def __init__(self, gain: int) -> None:
+        self.gain = gain
+        self.offset = 0
+        self.table = self._expensive_setup()        # e.g. calibration
+
+    def _expensive_setup(self) -> list[int]:
+        return [self.gain] * 16
+
+    def configure(self, param: int) -> None:
+        self.offset = param
+
+
+# ---- Optional registry of ready-made prototypes ----
+class PrototypeRegistry:
+    def __init__(self) -> None:
+        self._items: dict[str, Prototype] = {}
+
+    def add(self, key: str, prototype: Prototype) -> None:
+        self._items[key] = prototype
+
+    def create(self, key: str) -> Prototype | None:
+        item = self._items.get(key)
+        return item.clone() if item else None
+
+
+# ---- Example usage ----
+if __name__ == "__main__":
+    tuned = ConcretePrototype(42)                   # configured once
+    registry = PrototypeRegistry()
+    registry.add("tuned", tuned)
+
+    clone = registry.create("tuned")
+    assert isinstance(clone, ConcretePrototype)
+    clone.configure(7)                              # adjust the clone only
+    clone.table[0] = 0
+    assert clone.offset == 7 and tuned.offset == 0
+    assert tuned.table == [42] * 16                 # deep copy: the prototype is untouched
 `
   }
 });

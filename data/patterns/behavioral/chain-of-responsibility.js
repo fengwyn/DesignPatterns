@@ -174,6 +174,79 @@ void example_usage(void)
     const request_t req = { 0x42u, 0u };
     (void)chain_dispatch(&h_system, &req);
 }
+`,
+    python: String.raw`
+# Chain of Responsibility in Python: linked handler objects, walked until one accepts
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Request:
+    id: int
+    payload: int = 0
+
+
+# ---- Handler base: handles the request or passes it on ----
+class Handler(ABC):
+    def __init__(self) -> None:
+        self._next: Handler | None = None
+
+    def set_next(self, nxt: Handler) -> Handler:
+        """Returns the next handler so chains read naturally: a.set_next(b).set_next(c)."""
+        self._next = nxt
+        return nxt
+
+    def handle(self, req: Request) -> str | None:
+        handler: Handler | None = self
+        while handler is not None:          # iterative walk: no recursion limit on long chains
+            if handler.can_handle(req):
+                return handler.process(req)
+            handler = handler._next
+        return None                         # nobody handled it
+
+    @abstractmethod
+    def can_handle(self, req: Request) -> bool: ...
+
+    @abstractmethod
+    def process(self, req: Request) -> str: ...
+
+
+# ---- Concrete handlers ----
+class HandlerA(Handler):                    # e.g. system commands
+    def can_handle(self, req: Request) -> bool:
+        return req.id < 0x10
+
+    def process(self, req: Request) -> str:
+        return "system"
+
+
+class HandlerB(Handler):                    # e.g. application commands
+    def can_handle(self, req: Request) -> bool:
+        return req.id < 0x80
+
+    def process(self, req: Request) -> str:
+        return "application"
+
+
+class DefaultHandler(Handler):              # always terminate the chain
+    def can_handle(self, req: Request) -> bool:
+        return True
+
+    def process(self, req: Request) -> str:
+        return "unknown command"
+
+
+# ---- Example usage ----
+if __name__ == "__main__":
+    system, application, fallback = HandlerA(), HandlerB(), DefaultHandler()
+    system.set_next(application).set_next(fallback)
+
+    assert system.handle(Request(0x42)) == "application"
+    assert system.handle(Request(0x05)) == "system"
+    assert system.handle(Request(0xF0)) == "unknown command"
 `
   }
 });

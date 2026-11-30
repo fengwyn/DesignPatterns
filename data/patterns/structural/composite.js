@@ -109,6 +109,141 @@ void exampleUsage() {
     std::uint32_t total = root.operation();  // same call for a leaf or a whole tree: 6
     (void)total;
 }
+`,
+    c: String.raw`
+/* Composite in C: one node type for leaves and groups, linked first-child / next-sibling */
+#include <stddef.h>
+#include <stdint.h>
+
+typedef struct component component_t;
+
+struct component {
+    uint32_t (*operation)(const component_t *self);   /* the "virtual" method */
+    uint32_t value;                                    /* leaf data */
+    component_t *first_child;                          /* NULL for leaves */
+    component_t *next_sibling;
+};
+
+static uint32_t leaf_operation(const component_t *self)
+{
+    return self->value;
+}
+
+static uint32_t group_operation(const component_t *self)    /* delegates and combines */
+{
+    uint32_t total = 0u;
+    for (const component_t *c = self->first_child; c != NULL; c = c->next_sibling) {
+        total += c->operation(c);
+    }
+    return total;
+}
+
+void component_init_leaf(component_t *c, uint32_t value)
+{
+    c->operation = leaf_operation;
+    c->value = value;
+    c->first_child = NULL;
+    c->next_sibling = NULL;
+}
+
+void component_init_group(component_t *c)
+{
+    c->operation = group_operation;
+    c->value = 0u;
+    c->first_child = NULL;
+    c->next_sibling = NULL;
+}
+
+int component_add(component_t *group, component_t *child)
+{
+    component_t **slot;
+
+    if (group->operation != group_operation) {
+        return -1;                                     /* leaves refuse children */
+    }
+    slot = &group->first_child;
+    while (*slot != NULL) {
+        slot = &(*slot)->next_sibling;
+    }
+    *slot = child;
+    child->next_sibling = NULL;
+    return 0;
+}
+
+/* ---- Example usage: nodes are static, so the whole tree needs no heap ---- */
+void example_usage(void)
+{
+    static component_t a, b, c, group, root;
+    uint32_t total;
+
+    component_init_leaf(&a, 1u);
+    component_init_leaf(&b, 2u);
+    component_init_leaf(&c, 3u);
+    component_init_group(&group);
+    component_init_group(&root);
+
+    (void)component_add(&group, &b);
+    (void)component_add(&group, &c);
+    (void)component_add(&root, &a);
+    (void)component_add(&root, &group);                /* a group inside a group */
+
+    total = root.operation(&root);                     /* same call for a leaf or a tree: 6 */
+    (void)total;
+}
+`,
+    python: String.raw`
+# Composite in Python: leaves and groups share one interface; groups hold a list of children
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+
+
+# ---- Component: common interface for leaves and groups ----
+class Component(ABC):
+    @abstractmethod
+    def operation(self) -> int: ...         # e.g. self_test(), power_usage(), render()
+
+    def add(self, child: Component) -> bool:
+        return False                        # leaves refuse children
+
+
+# ---- Leaf ----
+class Leaf(Component):
+    def __init__(self, value: int) -> None:
+        self._value = value
+
+    def operation(self) -> int:
+        return self._value
+
+
+# ---- Composite: delegates to its children and combines the results ----
+class Composite(Component):
+    def __init__(self) -> None:
+        self._children: list[Component] = []
+
+    def add(self, child: Component) -> bool:
+        if child is self:
+            return False
+        self._children.append(child)
+        return True
+
+    def operation(self) -> int:
+        return sum(child.operation() for child in self._children)
+
+
+# ---- Example usage ----
+if __name__ == "__main__":
+    a, b, c = Leaf(1), Leaf(2), Leaf(3)
+    group = Composite()
+    root = Composite()
+
+    group.add(b)
+    group.add(c)
+    root.add(a)
+    root.add(group)                         # a group inside a group
+
+    assert root.operation() == 6            # same call for a leaf or a whole tree
+    assert not a.add(b)
 `
   }
 });

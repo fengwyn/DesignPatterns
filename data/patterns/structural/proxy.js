@@ -121,6 +121,137 @@ void exampleUsage() {
     Subject& subject = proxy;           // clients cannot tell the difference
     (void)subject.request(3);
 }
+`,
+    c: String.raw`
+/* Proxy in C: same interface as the real object, adding locking, lazy init and caching */
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/* ---- Subject: the interface shared by the real object and the proxy ---- */
+typedef struct {
+    int32_t (*request)(void *ctx, uint8_t arg);
+    void *ctx;
+} subject_t;
+
+/* ---- Real subject: an expensive or shared resource ---- */
+static void real_init(void) { /* power up, configure... (expensive) */ }
+
+static int32_t real_request(void *ctx, uint8_t arg)
+{
+    (void)ctx;
+    return (int32_t)arg * 2;
+}
+
+/* ---- Lock: map to your RTOS mutex, or a critical section ---- */
+static void lock_acquire(void) { /* e.g. xSemaphoreTake(mutex, portMAX_DELAY) */ }
+static void lock_release(void) { /* e.g. xSemaphoreGive(mutex) */ }
+
+/* ---- Proxy: protection (locking) + virtual (lazy init) + caching ---- */
+typedef struct {
+    bool initialized;
+    bool cache_valid;
+    uint8_t last_arg;
+    int32_t last_result;
+} proxy_t;
+
+static int32_t proxy_request(void *ctx, uint8_t arg)
+{
+    proxy_t *p = (proxy_t *)ctx;
+    int32_t result;
+
+    lock_acquire();                                   /* protection proxy */
+    if (!p->initialized) {                            /* virtual (lazy) proxy */
+        real_init();
+        p->initialized = true;
+    }
+    if (p->cache_valid && p->last_arg == arg) {       /* caching proxy */
+        result = p->last_result;
+    } else {
+        result = real_request(NULL, arg);
+        p->last_arg = arg;
+        p->last_result = result;
+        p->cache_valid = true;
+    }
+    lock_release();
+    return result;
+}
+
+subject_t proxy_as_subject(proxy_t *p)
+{
+    subject_t s = { proxy_request, p };
+    return s;
+}
+
+subject_t real_as_subject(void)
+{
+    subject_t s = { real_request, NULL };
+    return s;
+}
+
+/* ---- Example usage ---- */
+void example_usage(void)
+{
+    static proxy_t proxy;
+    subject_t subject = proxy_as_subject(&proxy);    /* clients cannot tell the difference */
+    (void)subject.request(subject.ctx, 3u);
+}
+`,
+    python: String.raw`
+# Proxy in Python: same interface as the real object, adding locking, lazy init and caching
+from __future__ import annotations
+
+import threading
+from abc import ABC, abstractmethod
+
+
+# ---- Subject: the interface shared by the real object and the proxy ----
+class Subject(ABC):
+    @abstractmethod
+    def request(self, arg: int) -> int: ...
+
+
+# ---- Real subject: an expensive or shared resource ----
+class RealSubject(Subject):
+    def __init__(self) -> None:
+        self.init_calls = 0
+        self.request_calls = 0
+
+    def init(self) -> None:
+        self.init_calls += 1                # power up, configure... (expensive)
+
+    def request(self, arg: int) -> int:
+        self.request_calls += 1
+        return arg * 2
+
+
+# ---- Proxy: protection (locking) + virtual (lazy init) + caching ----
+class Proxy(Subject):
+    def __init__(self, real: RealSubject) -> None:
+        self._real = real
+        self._lock = threading.Lock()
+        self._initialized = False
+        self._cache: tuple[int, int] | None = None              # (arg, result)
+
+    def request(self, arg: int) -> int:
+        with self._lock:                                        # protection proxy
+            if not self._initialized:                           # virtual (lazy) proxy
+                self._real.init()
+                self._initialized = True
+            if self._cache is not None and self._cache[0] == arg:   # caching proxy
+                return self._cache[1]
+            result = self._real.request(arg)
+            self._cache = (arg, result)
+            return result
+
+
+# ---- Example usage ----
+if __name__ == "__main__":
+    device = RealSubject()
+    subject: Subject = Proxy(device)        # clients cannot tell the difference
+    assert subject.request(3) == 6
+    assert subject.request(3) == 6
+    assert device.init_calls == 1 and device.request_calls == 1
 `
   }
 });

@@ -41,7 +41,8 @@ window.DP = window.DP || {};
    * To add a language:
    *   1. Add an entry here, e.g. { id: 'rust', label: 'Rust', ext: 'rs', note: '...' }
    *   2. Add `templates.rust = String.raw\`...\`` to the patterns that have one.
-   * Patterns without that key simply do not show the option.
+   * Patterns without that key simply do not show the option. With `required: true`,
+   * tools/check.js fails for any pattern that lacks a template in that language.
    *
    * An entry with a `generate(pattern)` function is computed from the pattern data
    * instead of being read from `pattern.templates`.
@@ -51,13 +52,22 @@ window.DP = window.DP || {};
       id: 'cpp',
       label: 'C++',
       ext: 'hpp',
+      required: true,
       note: 'C++17. No exceptions, no RTTI and no heap allocation, so it builds with typical MCU toolchains (-fno-exceptions -fno-rtti).'
     },
     {
       id: 'c',
       label: 'C',
       ext: 'c',
-      note: 'C99. Structs of function pointers and static storage, the usual idiom in bare-metal and RTOS firmware.'
+      required: true,
+      note: 'C99. C has no classes, so objects are structs, interfaces are tables of function pointers, and inheritance is a base struct placed first. Static storage throughout, the usual idiom in bare-metal and RTOS firmware.'
+    },
+    {
+      id: 'python',
+      label: 'Python',
+      ext: 'py',
+      required: true,
+      note: 'Python 3.8+ with abc and type hints, for host-side tools, test benches and simulators. Run the file and its asserts check the example. MicroPython lacks abc, dataclasses, enum and typing, so use plain classes and integer constants there.'
     },
     {
       id: 'sheet',

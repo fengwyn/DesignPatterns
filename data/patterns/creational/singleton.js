@@ -147,6 +147,72 @@ uint32_t singleton_state(void)
 {
     return s_instance.state;
 }
+`,
+    python: String.raw`
+# Singleton in Python: a lazily created class instance, or simply a module
+from __future__ import annotations
+
+import threading
+from abc import ABC, abstractmethod
+
+
+class Singleton:
+    """Global access point. The instance is created on the first call to instance().
+
+    Python has no private constructors, so call instance() by convention. The most
+    Pythonic singleton is often a module: its top-level state exists once per process.
+    """
+
+    _instance: Singleton | None = None
+    _lock = threading.Lock()
+
+    def __init__(self) -> None:
+        self.state = 0
+
+    @classmethod
+    def instance(cls) -> Singleton:
+        if cls._instance is None:
+            with cls._lock:                     # safe if threads race on first use
+                if cls._instance is None:
+                    cls._instance = cls()
+        return cls._instance
+
+    def do_something(self, value: int) -> None:
+        self.state += value
+
+
+# ---- Variant: "one instance by convention" (testable) ----
+# Modules depend on an interface; only the entry point knows about the single instance.
+class Logger(ABC):
+    @abstractmethod
+    def log(self, msg: str) -> None: ...
+
+
+class UartLogger(Logger):
+    def __init__(self) -> None:
+        self.lines: list[str] = []
+
+    def log(self, msg: str) -> None:
+        self.lines.append(msg)                  # e.g. port.write(msg.encode()) with pyserial
+
+
+class Module:
+    def __init__(self, logger: Logger) -> None:
+        self._logger = logger
+
+    def run(self) -> None:
+        self._logger.log("running")
+
+
+# ---- Example usage ----
+if __name__ == "__main__":
+    Singleton.instance().do_something(5)
+    assert Singleton.instance() is Singleton.instance()
+    assert Singleton.instance().state == 5
+
+    logger = UartLogger()                       # the one instance, owned by the application
+    Module(logger).run()                        # injected, so a test can pass a fake logger
+    assert logger.lines == ["running"]
 `
   }
 });
