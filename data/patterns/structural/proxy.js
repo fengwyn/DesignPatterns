@@ -26,7 +26,7 @@ DP.registerPattern({
     'Hides cost: an innocent-looking call may hit a bus or a mutex.',
     'Proxy and subject must stay in sync.'
   ],
-  related: ['adapter', 'decorator', 'facade'],
+  related: ['adapter', 'decorator', 'facade', 'hardware-proxy', 'handle'],
   keywords: ['surrogate', 'mutex', 'lock', 'shared bus', 'rpc', 'ipc', 'lazy', 'cache', 'remote', 'stub', 'access control'],
   embedded: {
     useCases: [

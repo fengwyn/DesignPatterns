@@ -28,7 +28,7 @@ DP.registerPattern({
     'Observers left registered after they are destroyed cause dangling calls.',
     'Notifying many observers can be too slow for time-critical code.'
   ],
-  related: ['mediator', 'singleton', 'command'],
+  related: ['mediator', 'singleton', 'command', 'publish-subscribe'],
   keywords: ['publish subscribe', 'pub sub', 'callback', 'listener', 'event', 'notify', 'subscribe', 'signal', 'slot'],
   embedded: {
     useCases: [

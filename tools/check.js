@@ -51,19 +51,27 @@ for (const p of DP.patterns) {
   for (const field of ['applicability', 'participants', 'pros', 'cons', 'related']) {
     if (!Array.isArray(p[field]) || p[field].length === 0) fail(`${p.id}: ${field} must be a non-empty array`);
   }
-  if (!DP.getCategory(p.category)) fail(`${p.id}: unknown category ${p.category}`);
+  const cat = DP.getCategory(p.category);
+  if (!cat) fail(`${p.id}: unknown category ${p.category}`);
   if (!p.embedded || !p.embedded.useCases || p.embedded.useCases.length < 3) fail(`${p.id}: needs 3 embedded use cases`);
-  for (const lang of DP.languages.filter((l) => l.required)) {
+  // A category may limit its template languages (Embedded: C++ and C only).
+  for (const lang of DP.languages.filter((l) => l.required && DP.categoryHasLanguage(p.category, l.id))) {
     if (!p.templates || !p.templates[lang.id]) fail(`${p.id}: missing ${lang.label} template`);
   }
   for (const lang of Object.keys(p.templates || {})) {
     if (!DP.languages.some((l) => l.id === lang)) fail(`${p.id}: template for unregistered language "${lang}"`);
+    else if (cat && !DP.categoryHasLanguage(p.category, lang)) fail(`${p.id}: ${cat.name} patterns do not offer ${lang} templates`);
+  }
+  if (cat && cat.groups) {
+    if (!cat.groups.some((g) => g.id === p.group)) fail(`${p.id}: group "${p.group}" is not one of the ${cat.name} groups`);
+  } else if (p.group) {
+    fail(`${p.id}: has a group, but ${p.category} defines no groups`);
   }
 }
 for (const p of DP.patterns) {
   for (const r of p.related) if (!ids.has(r)) fail(`${p.id}: related pattern "${r}" does not exist`);
 }
-const expected = { creational: 5, structural: 7, behavioral: 11 };
+const expected = { creational: 5, structural: 7, behavioral: 11, embedded: 21 };
 for (const [cat, n] of Object.entries(expected)) {
   if (counts[cat] !== n) fail(`expected ${n} ${cat} patterns, found ${counts[cat] || 0}`);
 }

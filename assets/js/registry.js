@@ -32,6 +32,23 @@ window.DP = window.DP || {};
       name: 'Behavioral',
       tagline: 'Communication and state',
       summary: 'How objects communicate and divide responsibility: algorithms, events, requests, state and traversal.'
+    },
+    {
+      id: 'embedded',
+      name: 'Embedded',
+      tagline: 'Firmware and real time',
+      summary: 'Patterns from firmware practice that the Gang of Four book does not cover: state machines, event-driven designs, sharing data with interrupts, memory without a heap, hardware access and fault handling. Templates come in C++ and C.',
+      // Template languages these patterns have; tools/check.js only requires these. Omit for all languages.
+      languages: ['cpp', 'c'],
+      // Optional sub-headings in the catalog list. Each pattern in the category names one with `group`.
+      groups: [
+        { id: 'fsm', name: 'State machines' },
+        { id: 'events', name: 'Events and scheduling' },
+        { id: 'concurrency', name: 'Interrupts and shared data' },
+        { id: 'memory', name: 'Memory and resources' },
+        { id: 'hardware', name: 'Hardware access' },
+        { id: 'reliability', name: 'Reliability' }
+      ]
     }
   ];
 
@@ -42,7 +59,8 @@ window.DP = window.DP || {};
    *   1. Add an entry here, e.g. { id: 'rust', label: 'Rust', ext: 'rs', note: '...' }
    *   2. Add `templates.rust = String.raw\`...\`` to the patterns that have one.
    * Patterns without that key simply do not show the option. With `required: true`,
-   * tools/check.js fails for any pattern that lacks a template in that language.
+   * tools/check.js fails for any pattern that lacks a template in that language, unless the
+   * pattern's category lists its own `languages` without it (Embedded: C++ and C only).
    *
    * An entry with a `generate(pattern)` function is computed from the pattern data
    * instead of being read from `pattern.templates`.
@@ -96,6 +114,14 @@ window.DP = window.DP || {};
       if (DP.categories[i].id === id) return DP.categories[i];
     }
     return null;
+  };
+
+  /* Whether a category offers templates in a language (generated languages are always offered). */
+  DP.categoryHasLanguage = function (catId, langId) {
+    var cat = DP.getCategory(catId);
+    var lang = DP.languages.filter(function (l) { return l.id === langId; })[0];
+    if (!cat || !lang) return false;
+    return !!lang.generate || !cat.languages || cat.languages.indexOf(langId) !== -1;
   };
 
   /* Templates available for a pattern, as [{ lang, code }] in switcher order. */

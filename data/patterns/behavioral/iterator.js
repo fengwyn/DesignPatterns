@@ -26,7 +26,7 @@ DP.registerPattern({
     'Iterators can be invalidated when the collection changes underneath them.',
     'Overkill for a plain array.'
   ],
-  related: ['composite', 'factory-method', 'memento', 'visitor'],
+  related: ['composite', 'factory-method', 'memento', 'visitor', 'ring-buffer'],
   keywords: ['cursor', 'traverse', 'ring buffer', 'circular buffer', 'range for', 'begin end', 'flash log', 'linked list'],
   embedded: {
     useCases: [

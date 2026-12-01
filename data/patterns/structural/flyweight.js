@@ -26,7 +26,7 @@ DP.registerPattern({
     'Extrinsic state has to be passed around.',
     'More complex than plain objects; lookups cost a little time.'
   ],
-  related: ['composite', 'state', 'strategy', 'singleton'],
+  related: ['composite', 'state', 'strategy', 'singleton', 'object-pool'],
   keywords: ['memory', 'ram', 'sharing', 'font', 'glyph', 'descriptor', 'lookup table', 'intrinsic', 'extrinsic', 'flash'],
   embedded: {
     useCases: [

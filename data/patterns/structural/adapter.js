@@ -26,7 +26,7 @@ DP.registerPattern({
     'An extra layer of indirection.',
     'Adapting very different semantics, such as blocking vs. asynchronous, can leak through.'
   ],
-  related: ['bridge', 'decorator', 'proxy', 'facade'],
+  related: ['bridge', 'decorator', 'proxy', 'facade', 'hardware-proxy'],
   keywords: ['wrapper', 'hal', 'vendor sdk', 'legacy', 'interface mismatch', 'shim', 'glue', 'port'],
   embedded: {
     useCases: [

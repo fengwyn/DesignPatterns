@@ -97,7 +97,7 @@
       head = '<div class="list-head cat-' + cat.id + '"><p>' + esc(cat.summary) + '</p></div>';
     }
 
-    var items = list.map(renderItem).join('');
+    var items = state.query ? list.map(renderItem).join('') : renderGrouped(DP.getCategory(state.category), list);
     if (!list.length) {
       items = '<div class="empty"><p>Try a broader word, or use <a href="#tree">Find a pattern</a> to start from your problem.</p></div>';
     }
@@ -106,6 +106,20 @@
     bodyEl.innerHTML = head + '<div class="pattern-list">' + items + '</div>';
 
     list.forEach(function (p) { if (state.open[p.id]) setOpen(p.id, true, { silent: true }); });
+  }
+
+  /* Categories with `groups` show a small heading above each group of patterns. */
+  function renderGrouped(cat, list) {
+    if (!cat.groups) return list.map(renderItem).join('');
+    return cat.groups.map(function (g) {
+      var members = list.filter(function (p) { return p.group === g.id; });
+      if (!members.length) return '';
+      var headId = 'group-' + cat.id + '-' + g.id;
+      return '<div class="pattern-group cat-' + cat.id + '" role="group" aria-labelledby="' + headId + '">' +
+        '<p class="group-head" id="' + headId + '"><span>' + esc(g.name) + '</span>' +
+        '<span class="group-count">' + members.length + '</span></p>' +
+        members.map(renderItem).join('') + '</div>';
+    }).join('');
   }
 
   function renderItem(p) {
@@ -194,7 +208,13 @@
     var missing = '';
     if (active.id !== state.lang) {
       var wanted = DP.languages.filter(function (l) { return l.id === state.lang; })[0];
-      if (wanted) {
+      var cat = DP.getCategory(p.category);
+      if (wanted && !DP.categoryHasLanguage(p.category, wanted.id)) {
+        var offered = DP.languages.filter(function (l) { return !l.generate && DP.categoryHasLanguage(p.category, l.id); })
+          .map(function (l) { return l.label; });
+        missing = '<p class="tpl-missing">' + esc(cat.name) + ' patterns come with ' + esc(offered.join(' and ')) +
+          ' templates only, so this shows ' + esc(active.label) + '.</p>';
+      } else if (wanted) {
         missing = '<p class="tpl-missing">There is no ' + esc(wanted.label) + ' template for ' + esc(p.name) +
           ' yet, so this shows ' + esc(active.label) + '. The <button type="button" class="linklike" data-sub="embedded">Embedded use cases</button> tab describes the ' +
           esc(wanted.label) + ' approach.</p>';

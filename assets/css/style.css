@@ -29,6 +29,9 @@
   --behavioral: #7c3aed;
   --behavioral-soft: #f2ebfe;
   --behavioral-ink: #6527cf;
+  --embedded: #c2410c;
+  --embedded-soft: #fdeee5;
+  --embedded-ink: #a8360a;
   --on-cat: #ffffff;
 
   --pro: #15803d;
@@ -84,6 +87,9 @@
     --behavioral: #a78bfa;
     --behavioral-soft: rgba(167, 139, 250, .14);
     --behavioral-ink: #c9b8fd;
+    --embedded: #fb923c;
+    --embedded-soft: rgba(251, 146, 60, .13);
+    --embedded-ink: #fdba74;
     --on-cat: #0b0f16;
     --pro: #4ade80;
     --con: #f87171;
@@ -120,6 +126,9 @@
   --behavioral: #a78bfa;
   --behavioral-soft: rgba(167, 139, 250, .14);
   --behavioral-ink: #c9b8fd;
+  --embedded: #fb923c;
+  --embedded-soft: rgba(251, 146, 60, .13);
+  --embedded-ink: #fdba74;
   --on-cat: #0b0f16;
   --pro: #4ade80;
   --con: #f87171;
@@ -135,6 +144,7 @@
 .cat-creational { --cat: var(--creational); --cat-soft: var(--creational-soft); --cat-ink: var(--creational-ink); }
 .cat-structural { --cat: var(--structural); --cat-soft: var(--structural-soft); --cat-ink: var(--structural-ink); }
 .cat-behavioral { --cat: var(--behavioral); --cat-soft: var(--behavioral-soft); --cat-ink: var(--behavioral-ink); }
+.cat-embedded { --cat: var(--embedded); --cat-soft: var(--embedded-soft); --cat-ink: var(--embedded-ink); }
 
 /* ---------- Base ---------- */
 
@@ -320,6 +330,7 @@ code {
 .m-c { fill: var(--creational); }
 .m-s { fill: var(--structural); }
 .m-b { fill: var(--behavioral); }
+.m-e { fill: var(--embedded); }
 
 .view-nav {
   display: flex;
@@ -405,8 +416,11 @@ code {
 
 .cat-tabs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
+}
+@media (max-width: 860px) {
+  .cat-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 .cat-tab {
@@ -474,6 +488,28 @@ code {
 }
 
 .pattern-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding-bottom: 40px; }
+
+/* Sub-headings inside a category that defines groups (Embedded). */
+.pattern-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.pattern-group + .pattern-group { margin-top: 14px; }
+.group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 -2px 2px;
+  color: var(--cat-ink, var(--muted));
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+.group-count {
+  padding: 0 7px;
+  border-radius: 99px;
+  background: var(--cat-soft, var(--surface-2));
+  font-size: 11px;
+  letter-spacing: 0;
+}
 
 .empty {
   padding: 28px;

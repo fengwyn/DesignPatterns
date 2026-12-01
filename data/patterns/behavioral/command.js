@@ -29,7 +29,7 @@ DP.registerPattern({
     'Many small classes.',
     'The lifetime of queued commands has to be managed.'
   ],
-  related: ['composite', 'memento', 'prototype', 'chain-of-responsibility', 'observer'],
+  related: ['composite', 'memento', 'prototype', 'chain-of-responsibility', 'observer', 'active-object', 'event-loop'],
   keywords: ['action', 'queue', 'undo', 'redo', 'isr', 'defer', 'event queue', 'scheduler', 'macro', 'dispatch table', 'opcode'],
   embedded: {
     useCases: [
