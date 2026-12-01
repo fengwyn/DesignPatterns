@@ -304,10 +304,25 @@
 
   /* ---------- Checklist mode ---------- */
 
+  /* One checklist group per top-level answer, or per child of one that sets `checklistPrefix`. */
+  function checklistGroups() {
+    var groups = [];
+    tree.children.forEach(function (top) {
+      if (top.checklistPrefix && top.children) {
+        top.children.forEach(function (c) {
+          groups.push({ label: top.checklistPrefix + ': ' + c.label, leaves: leavesUnder(c) });
+        });
+      } else {
+        groups.push({ label: top.label, leaves: leavesUnder(top) });
+      }
+    });
+    return groups;
+  }
+
   function renderChecklist() {
-    els.groups.innerHTML = tree.children.map(function (top) {
-      return '<fieldset class="cl-group"><legend>' + fmt(top.label) + '</legend>' +
-        leavesUnder(top).map(function (leaf) {
+    els.groups.innerHTML = checklistGroups().map(function (group) {
+      return '<fieldset class="cl-group"><legend>' + fmt(group.label) + '</legend>' +
+        group.leaves.map(function (leaf) {
           var checked = state.checked.indexOf(leaf.id) !== -1;
           return '<label class="cl-item"><input type="checkbox" value="' + leaf.id + '"' + (checked ? ' checked' : '') + '>' +
             '<span class="cl-text"><span class="cl-label">' + fmt(leaf.label) + '</span>' +

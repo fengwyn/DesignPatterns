@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Design Patterns Catalog</title>
-  <meta name="description" content="The 23 Gang of Four design patterns with copy-ready C++, C and Python templates, embedded-systems use cases, and a decision tree that suggests patterns for your problem.">
+  <meta name="description" content="The 23 Gang of Four design patterns plus 21 embedded-systems patterns, with copy-ready C++ and C templates (and Python for the Gang of Four), firmware use cases, and a decision tree that suggests patterns for your problem.">
   <meta name="color-scheme" content="light dark">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='3' width='11' height='11' rx='3' fill='%232563eb'/%3E%3Crect x='18' y='3' width='11' height='11' rx='3' fill='%230d9488'/%3E%3Crect x='10.5' y='18' width='11' height='11' rx='3' fill='%237c3aed'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='3' width='11' height='11' rx='3' fill='%232563eb'/%3E%3Crect x='18' y='3' width='11' height='11' rx='3' fill='%230d9488'/%3E%3Crect x='3' y='18' width='11' height='11' rx='3' fill='%237c3aed'/%3E%3Crect x='18' y='18' width='11' height='11' rx='3' fill='%23c2410c'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="assets/css/style.css">
   <script>
     // Apply a saved theme before first paint to avoid a flash.
@@ -22,7 +22,8 @@
         <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
           <rect x="3" y="3" width="11" height="11" rx="3" class="m-c"/>
           <rect x="18" y="3" width="11" height="11" rx="3" class="m-s"/>
-          <rect x="10.5" y="18" width="11" height="11" rx="3" class="m-b"/>
+          <rect x="3" y="18" width="11" height="11" rx="3" class="m-b"/>
+          <rect x="18" y="18" width="11" height="11" rx="3" class="m-e"/>
         </svg>
         <span class="brand-text">Design Patterns</span>
       </a>
@@ -46,12 +47,12 @@
         <div class="page-head">
           <div>
             <h1 id="catalog-title">Design patterns catalog</h1>
-            <p class="lead">The 23 Gang of Four patterns for object-oriented software, each with copy-ready C++, C and Python templates and embedded-systems use cases.</p>
+            <p class="lead">The 23 Gang of Four patterns for object-oriented software, plus 21 patterns from firmware practice. Every pattern has copy-ready C++ and C templates (the Gang of Four ones also in Python) and embedded-systems use cases.</p>
           </div>
           <label class="search">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
             <span class="sr-only">Search patterns</span>
-            <input id="search" type="search" placeholder="Search: state machine, ISR, HAL..." autocomplete="off" spellcheck="false">
+            <input id="search" type="search" placeholder="Search: state machine, ISR, DMA, HAL..." autocomplete="off" spellcheck="false">
           </label>
         </div>
 
@@ -100,7 +101,7 @@
 
   <footer class="site-footer">
     <div class="wrap">
-      <p>Patterns from <cite>Design Patterns: Elements of Reusable Object-Oriented Software</cite> (Gamma, Helm, Johnson and Vlissides, 1994). C++ templates target C++17 without exceptions, RTTI or heap allocation, C templates target C99, and Python templates target Python 3.8 and later.</p>
+      <p>Creational, Structural and Behavioral patterns are from <cite>Design Patterns: Elements of Reusable Object-Oriented Software</cite> (Gamma, Helm, Johnson and Vlissides, 1994); the Embedded tab collects common firmware patterns. C++ templates target C++17 without exceptions, RTTI or heap allocation, C templates target C99, and Python templates target Python 3.8 and later.</p>
     </div>
   </footer>
 
@@ -134,6 +135,28 @@
   <script src="data/patterns/behavioral/strategy.js"></script>
   <script src="data/patterns/behavioral/template-method.js"></script>
   <script src="data/patterns/behavioral/visitor.js"></script>
+
+  <script src="data/patterns/embedded/active-object.js"></script>
+  <script src="data/patterns/embedded/critical-section.js"></script>
+  <script src="data/patterns/embedded/cyclic-executive.js"></script>
+  <script src="data/patterns/embedded/debouncing.js"></script>
+  <script src="data/patterns/embedded/deferred-interrupt.js"></script>
+  <script src="data/patterns/embedded/double-buffering.js"></script>
+  <script src="data/patterns/embedded/event-loop.js"></script>
+  <script src="data/patterns/embedded/fixed-block-pool.js"></script>
+  <script src="data/patterns/embedded/handle.js"></script>
+  <script src="data/patterns/embedded/hardware-proxy.js"></script>
+  <script src="data/patterns/embedded/hierarchical-state-machine.js"></script>
+  <script src="data/patterns/embedded/object-pool.js"></script>
+  <script src="data/patterns/embedded/polling-vs-interrupt.js"></script>
+  <script src="data/patterns/embedded/publish-subscribe.js"></script>
+  <script src="data/patterns/embedded/reactor.js"></script>
+  <script src="data/patterns/embedded/retry-backoff.js"></script>
+  <script src="data/patterns/embedded/ring-buffer.js"></script>
+  <script src="data/patterns/embedded/safe-state.js"></script>
+  <script src="data/patterns/embedded/switch-fsm.js"></script>
+  <script src="data/patterns/embedded/table-fsm.js"></script>
+  <script src="data/patterns/embedded/watchdog.js"></script>
 
   <script src="data/decision-tree.js"></script>
 

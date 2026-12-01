@@ -26,7 +26,7 @@ DP.registerPattern({
     'More classes; for two or three states a `switch` may be simpler.',
     'Concrete states know about each other.'
   ],
-  related: ['flyweight', 'singleton', 'strategy', 'mediator'],
+  related: ['flyweight', 'singleton', 'strategy', 'mediator', 'switch-fsm', 'table-fsm', 'hierarchical-state-machine'],
   keywords: ['state machine', 'fsm', 'mode', 'transition', 'lifecycle', 'protocol', 'handshake', 'charger', 'power mode'],
   embedded: {
     useCases: [
